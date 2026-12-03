@@ -337,26 +337,18 @@ public class EditPlayerDataMenu : ModGameMenu<ContentBrowser>
     {
         Settings["Social Season"].Clear();
 
-        foreach (var badge in GameData.Instance.socialSeasonBadges.badgeDatas)
-        {
-            var type = badge.badgeType;
-            var season = badge.seasonNumber;
-            var sprite = type switch
-            {
-                SocialSeasonBadgeType.SeasonChampion => VanillaSprites.SocialSeasonsChampionMedal,
-                SocialSeasonBadgeType.SeasonUltimate => VanillaSprites.EventSocialSeasonsIcon,
-                _ => VanillaSprites.ByName.TryGetValue($"SocialSeasons{type.ToString().Replace("Season", "")}Medal",
-                    out var guid) ? guid : VanillaSprites.EventSocialSeasonsIcon
-            };
+        // The tier and champion badges have the season number -1, because each season has them.
+        // The ultimate badges have a season number. The highest season number gives the number of seasons.
+        var badges = GameData.Instance.socialSeasonBadges.badgeDatas;
+        var seasons = 0;
+        foreach (var badge in badges) seasons = Math.Max(seasons, badge.seasonNumber);
 
-            // The game adds a badge with its own method, so the mod does not need the save format.
-            // A badge cannot be removed.
-            Settings["Social Season"].Add(new BoolPlayerDataSetting($"Season {season} {type.ToString().Replace("Season", "")} Badge",
-                sprite, false,
-                () => HasSocialSeasonBadge(type, season),
-                t => { if (t && !HasSocialSeasonBadge(type, season)) GetPlayer().AddSocialSeasonBadge(type, season, LootFrom.unknown); }
-            ).Unlockable(() => !HasSocialSeasonBadge(type, season),
-                () => GetPlayer().AddSocialSeasonBadge(type, season, LootFrom.unknown)));
+        for (var season = 1; season <= seasons; season++)
+        {
+            foreach (var badge in badges)
+            {
+                if (badge.seasonNumber == season || badge.seasonNumber < 0) AddSocialSeasonBadgeSetting(badge.badgeType, season);
+            }
         }
 
         foreach (var perk in GameData.Instance.perkData.perkDatas)
@@ -374,6 +366,26 @@ public class EditPlayerDataMenu : ModGameMenu<ContentBrowser>
                     else perks.Remove(id);
                 }));
         }
+    }
+
+    private static void AddSocialSeasonBadgeSetting(SocialSeasonBadgeType type, int season)
+    {
+        var sprite = type switch
+        {
+            SocialSeasonBadgeType.SeasonChampion => VanillaSprites.SocialSeasonsChampionMedal,
+            SocialSeasonBadgeType.SeasonUltimate => VanillaSprites.EventSocialSeasonsIcon,
+            _ => VanillaSprites.ByName.TryGetValue($"SocialSeasons{type.ToString().Replace("Season", "")}Medal",
+                out var guid) ? guid : VanillaSprites.EventSocialSeasonsIcon
+        };
+
+        // The game adds a badge with its own method, so the mod does not need the save format.
+        // A badge cannot be removed.
+        Settings["Social Season"].Add(new BoolPlayerDataSetting($"Season {season} {type.ToString().Replace("Season", "")} Badge",
+            sprite, false,
+            () => HasSocialSeasonBadge(type, season),
+            t => { if (t && !HasSocialSeasonBadge(type, season)) GetPlayer().AddSocialSeasonBadge(type, season, LootFrom.unknown); }
+        ).Unlockable(() => !HasSocialSeasonBadge(type, season),
+            () => GetPlayer().AddSocialSeasonBadge(type, season, LootFrom.unknown)));
     }
 
     private static bool HasSocialSeasonBadge(SocialSeasonBadgeType type, int season)
