@@ -910,7 +910,15 @@ public class EditPlayerDataMenu : ModGameMenu<ContentBrowser>
 
     private void RemoveChild(string name)
     {
-        GameMenu.GetComponentFromChildrenByName<RectTransform>(name).gameObject.active = false;
+        // A game update can remove or rename a child. Do not stop the menu if this occurs.
+        var child = GameMenu.GetComponentFromChildrenByName<RectTransform>(name);
+        if (child == null)
+        {
+            ModHelper.Warning<EditPlayerData>($"The content browser has no child with the name {name}");
+            return;
+        }
+
+        child.gameObject.active = false;
     }
     
     [HarmonyPatch(typeof(TMP_InputField), nameof(TMP_InputField.KeyPressed))]
