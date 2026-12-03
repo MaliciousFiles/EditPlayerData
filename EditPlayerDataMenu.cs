@@ -480,7 +480,7 @@ public class EditPlayerDataMenu : ModGameMenu<ContentBrowser>
 
         InitDlcSettings();
         InitSocialSeasonSettings();
-        LogFrontierSaves();
+        LogFrontierSaves(data);
 
         foreach (var item in GameData.Instance.trophyStoreItems.GetAllItems())
         {
@@ -921,21 +921,29 @@ public class EditPlayerDataMenu : ModGameMenu<ContentBrowser>
     /**
      * The bananite setting needs a loaded Frontier save. Log the saves, so that a reader can see why it is 0.
      */
-    private static void LogFrontierSaves()
+    // At profile load, Game.Player can be null, so the caller gives the profile. This log must not stop the caller.
+    private static void LogFrontierSaves(ProfileModel data)
     {
-        var legends = GetPlayer().Data.legendsData;
-        var saves = new List<string>();
-        if (legends.frontierSaves != null)
+        try
         {
-            foreach (var save in legends.frontierSaves)
+            var legends = data.legendsData;
+            var saves = new List<string>();
+            if (legends?.frontierSaves != null)
             {
-                saves.Add(save.Value == null ? $"{save.Key} (not loaded)" : $"{save.Key} (bananite {save.Value.currency})");
+                foreach (var save in legends.frontierSaves)
+                {
+                    saves.Add(save.Value == null ? $"{save.Key} (not loaded)" : $"{save.Key} (bananite {save.Value.currency})");
+                }
             }
+            var loaded = TryGetLoadedFrontierSave();
+            ModHelper.Log<EditPlayerData>($"Frontier saves: {(saves.Count == 0 ? "none" : string.Join(", ", saves))}, " +
+                                          $"selected: {legends?.selectedFrontierSave ?? "none"}, " +
+                                          $"loaded: {(loaded == null ? "none" : $"bananite {loaded.currency}")}");
         }
-        var loaded = TryGetLoadedFrontierSave();
-        ModHelper.Log<EditPlayerData>($"Frontier saves: {(saves.Count == 0 ? "none" : string.Join(", ", saves))}, " +
-                                      $"selected: {legends.selectedFrontierSave ?? "none"}, " +
-                                      $"open in Frontier: {(loaded == null ? "none" : $"bananite {loaded.currency}")}");
+        catch (Exception e)
+        {
+            ModHelper.Warning<EditPlayerData>($"Cannot log the Frontier saves: {e.Message}");
+        }
     }
 
     // The static members of FrontierLegendsManager can need Frontier Legends. Do not stop the menu if they throw.
@@ -979,7 +987,7 @@ public class EditPlayerDataMenu : ModGameMenu<ContentBrowser>
         _isOpen = true;
         InitDlcSettings();
         InitSocialSeasonSettings();
-        LogFrontierSaves();
+        LogFrontierSaves(GetPlayer().Data);
 
         if (GetPlayer().OnlineData == null)
         {
