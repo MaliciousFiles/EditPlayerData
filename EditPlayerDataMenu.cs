@@ -72,6 +72,14 @@ public class EditPlayerDataMenu : ModGameMenu<ContentBrowser>
                     t => GetPlayer().GainTrophies(t - GetPlayer().Data.trophies.ValueInt, "")),
                 new NumberPlayerDataSetting("Rogue XP", VanillaSprites.RogueXpShopIconLarge, 0,
                     () => GetPlayer().Data.legendsData.rogueLegendXp, t => GetPlayer().Data.legendsData.rogueLegendXp = t),
+                // Bananite is the currency of the selected Frontier Legends save.
+                new NumberPlayerDataSetting("Frontier Bananite", VanillaSprites.LegendFrontierShop, 0,
+                    () => (int) (GetFrontierSave()?.currency ?? 0),
+                    t =>
+                    {
+                        var save = GetFrontierSave();
+                        if (save != null) save.currency = t;
+                    }),
                 new BoolPlayerDataSetting("Unlocked Big Bloons", VanillaSprites.BigBloonModeIcon, false,
                     () => GetPlayer().Data.unlockedBigBloons, t => GetPlayer().Data.unlockedBigBloons = t),
                 new BoolPlayerDataSetting("Unlocked Small Bloons", VanillaSprites.SmallBloonModeIcon, false,
@@ -158,8 +166,7 @@ public class EditPlayerDataMenu : ModGameMenu<ContentBrowser>
                 new KonFuzePlayerDataSetting("Camo Bloons Popped", VanillaSprites.CamoBloonIcon, 0,
                     () => GetPlayer().Data.analyticsKonFuze.basicStats.camosPopped),
                 new KonFuzePlayerDataSetting("Lead Bloons Popped", VanillaSprites.LeadBloonIcon, 0,
-                    () => GetPlayer().Data.analyticsKonFuze.basicStats.leadPopped),
-                new KonFuzePlayerDataSetting("Purple Bloons Popped", VanillaSprites.PurpleBloonIcon, 0,
+                    () => GetPlayer().Data.analyticsKonFuze.basicStats.leadPopped),                new KonFuzePlayerDataSetting("Purple Bloons Popped", VanillaSprites.PurpleBloonIcon, 0,
                     () => GetPlayer().Data.analyticsKonFuze.basicStats.purplesPopped),
                 new KonFuzePlayerDataSetting("Regrow Bloons Popped", VanillaSprites.RegrowBloonIcon, 0,
                     () => GetPlayer().Data.analyticsKonFuze.basicStats.regrowPopped),
@@ -755,6 +762,13 @@ public class EditPlayerDataMenu : ModGameMenu<ContentBrowser>
     private static Btd6Player GetPlayer()
     {
         return Game.Player;
+    }
+
+    private static FrontierGameSaveData? GetFrontierSave()
+    {
+        var legends = GetPlayer().Data.legendsData;
+        return legends.selectedFrontierSave != null &&
+               legends.frontierSaves.TryGetValue(legends.selectedFrontierSave, out var save) ? save : null;
     }
 
     public override bool OnMenuOpened(Object data)
