@@ -442,6 +442,18 @@ public class EditPlayerDataMenu : ModGameMenu<ContentBrowser>
         if (legendsStats != null) foreach (var key in legendsStats.Keys) legendsKeys.Add(key);
         ModHelper.Log<EditPlayerData>($"Legends stats in the save: {string.Join(", ", legendsKeys)}");
 
+        // The bananite setting needs a Frontier save. Log the saves, so that a reader can see why it is 0.
+        var frontierSaves = new List<string>();
+        if (data.legendsData.frontierSaves != null)
+        {
+            foreach (var save in data.legendsData.frontierSaves)
+            {
+                frontierSaves.Add($"{save.Key} (bananite {save.Value?.currency}, initialized {save.Value?.isInitialized})");
+            }
+        }
+        ModHelper.Log<EditPlayerData>($"Frontier saves: {(frontierSaves.Count == 0 ? "none" : string.Join(", ", frontierSaves))}, " +
+                                      $"selected: {data.legendsData.selectedFrontierSave ?? "none"}");
+
         foreach (var legend in Enum.GetValues<LegendsType>())
         {
             if (legend == LegendsType.None) continue;
