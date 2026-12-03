@@ -290,9 +290,31 @@ public class EditPlayerDataMenu : ModGameMenu<ContentBrowser>
 
     private const int EntriesPerPage = 5;
 
-    public static void InitSettings(ProfileModel data)
+    /**
+     * The store items can load after the profile. The menu calls this again when it opens.
+     */
+    private static void InitDlcSettings()
     {
         Settings["DLC"].Clear();
+
+        // The general settings already have some DLCs. A sale item points to its base item.
+        var dlcIds = Settings["General"].OfType<PurchasePlayerDataSetting>().Select(s => s.Id).ToHashSet();
+        var storeItems = GameData.Instance.storeItems.storeItems;
+        foreach (var item in storeItems)
+        {
+            if (!item.IsDlc || !string.IsNullOrEmpty(item.overridesProductID) || !dlcIds.Add(item.productID)) continue;
+
+            var title = item.GetLocalizedTitle(LocalizationManager.Instance.Cast<ILocProvider>());
+            Settings["DLC"].Add(new PurchasePlayerDataSetting(string.IsNullOrEmpty(title) ? item.productID : title,
+                item.icon?.AssetGUID ?? "", item.productID, LootFrom.iap,
+                // The loot holds the contents of the DLC, for example prop packs and skins.
+                t => { if (t) item.GetLootSet()?.Apply(LootFrom.iap); }));
+        }
+        ModHelper.Log<EditPlayerData>($"Found {Settings["DLC"].Count} DLC items in {storeItems.Count} store items");
+    }
+
+    public static void InitSettings(ProfileModel data)
+    {
         Settings["Trophy Store"].Clear();
         Settings["Skins"].Clear();
         Settings["Heroes"].Clear();
@@ -305,20 +327,8 @@ public class EditPlayerDataMenu : ModGameMenu<ContentBrowser>
         Settings["Online Modes"].Clear();
         Settings["Towers Placed"].Clear();
         Settings["Tower Stats"].Clear();
-        
-        // The general settings already have some DLCs. A sale item points to its base item.
-        var dlcIds = Settings["General"].OfType<PurchasePlayerDataSetting>().Select(s => s.Id).ToHashSet();
-        foreach (var item in GameData.Instance.storeItems.storeItems)
-        {
-            if (!item.IsDlc || !string.IsNullOrEmpty(item.overridesProductID) || !dlcIds.Add(item.productID)) continue;
 
-            var title = item.GetLocalizedTitle(LocalizationManager.Instance.Cast<ILocProvider>());
-            Settings["DLC"].Add(new PurchasePlayerDataSetting(string.IsNullOrEmpty(title) ? item.productID : title,
-                item.icon?.AssetGUID ?? "", item.productID, LootFrom.iap,
-                // The loot holds the contents of the DLC, for example prop packs and skins.
-                t => { if (t) item.GetLootSet()?.Apply(LootFrom.iap); }));
-        }
-        ModHelper.Log<EditPlayerData>($"Found {Settings["DLC"].Count} DLC store items");
+        InitDlcSettings();
 
         foreach (var item in GameData.Instance.trophyStoreItems.GetAllItems())
         {
@@ -745,6 +755,7 @@ public class EditPlayerDataMenu : ModGameMenu<ContentBrowser>
     public override bool OnMenuOpened(Object data)
     {
         _isOpen = true;
+        InitDlcSettings();
 
         if (GetPlayer().OnlineData == null)
         {
