@@ -305,6 +305,14 @@ public class EditPlayerDataMenu : ModGameMenu<ContentBrowser>
             var category = reader.GetString()!;
 
             reader.Read(); // start object
+            // A file can have a category or a setting that this version does not have. Skip its value,
+            // or the reader reads the inside of the value as the next names.
+            if (!Settings.TryGetValue(category, out var settings))
+            {
+                reader.Skip();
+                continue;
+            }
+
             while (reader.Read())
             {
                 if (reader.TokenType == JsonTokenType.EndObject) break;
@@ -312,7 +320,13 @@ public class EditPlayerDataMenu : ModGameMenu<ContentBrowser>
                 var settingId = reader.GetString()!;
 
                 reader.Read();
-                Settings[category].Find(s => s.GetId() == settingId)?.Deserialize(ref reader);
+                var setting = settings.Find(s => s.GetId() == settingId);
+                if (setting == null)
+                {
+                    reader.Skip();
+                    continue;
+                }
+                setting.Deserialize(ref reader);
             }
         }
     }
