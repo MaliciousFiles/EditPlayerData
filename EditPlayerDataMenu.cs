@@ -383,11 +383,17 @@ public class EditPlayerDataMenu : ModGameMenu<ContentBrowser>
         // The tier badges are sequential. The game keeps the highest tier of each season.
         if (type.IsSequentialBadge())
         {
-            return data.socialSeasonBadgesSequential.TryGetValue(season, out var highest) &&
+            return data.socialSeasonBadgesSequential != null &&
+                   data.socialSeasonBadgesSequential.TryGetValue(season, out var highest) &&
                    Enum.TryParse<SocialSeasonBadgeType>(highest, out var highestType) && highestType >= type;
         }
 
-        // The other badges are keys in badgesEarned that have the badge type and the season number.
+        // The game keeps the seasons of the champion badges in championSocialSeasons.
+        if (type == SocialSeasonBadgeType.SeasonChampion && data.championSocialSeasons != null &&
+            data.championSocialSeasons.Contains(season)) return true;
+
+        // An old save has the other badges as keys in badgesEarned. A migrated save can have no badgesEarned.
+        if (data.badgesEarned == null) return false;
         foreach (var key in data.badgesEarned.Keys)
         {
             if (key.Contains(type.ToString()) && key.Contains(season.ToString())) return true;
