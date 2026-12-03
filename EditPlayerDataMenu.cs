@@ -58,6 +58,8 @@ public class EditPlayerDataMenu : ModGameMenu<ContentBrowser>
                 new PurchasePlayerDataSetting("Unlocked Frontier Legends", VanillaSprites.LegendFrontierShop, "btd6_legendsfrontier", LootFrom.iap),
                 new PurchasePlayerDataSetting("Unlocked Map Editor", VanillaSprites.MapEditorBtn, "btd6_mapeditorsupporter_new", LootFrom.iap,
                     t => GetPlayer().Data.hasUnlockedMapEditor = t),
+                new BoolPlayerDataSetting("Unlocked Creator Hub", VanillaSprites.CreatorHubUnlock, false,
+                    () => GetPlayer().Data.hasUnlockedCreatorHub, t => GetPlayer().Data.hasUnlockedCreatorHub = t),
                 new KonFuzePlayerDataSetting("Monkey Money", VanillaSprites.MonkeyMoneyShop, 0,
                     () => GetPlayer().Data.monkeyMoney),
                 new MonkeyKnowledgePlayerDataSetting("Monkey Knowledge", VanillaSprites.KnowledgeIcon, 0,
