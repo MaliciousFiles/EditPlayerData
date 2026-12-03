@@ -238,6 +238,9 @@ public class EditPlayerDataMenu : ModGameMenu<ContentBrowser>
             "Tower Stats", new List<PlayerDataSetting>() // uses a loop to reduce hard-coded values
         },
         {
+            "Legends Stats", new List<PlayerDataSetting>() // uses a loop to reduce hard-coded values
+        },
+        {
             "Artifacts", new List<PlayerDataSetting>() // uses a loop to reduce hard-coded values 
         }
     };
@@ -432,6 +435,20 @@ public class EditPlayerDataMenu : ModGameMenu<ContentBrowser>
         Settings["Online Modes"].Clear();
         Settings["Towers Placed"].Clear();
         Settings["Tower Stats"].Clear();
+        Settings["Legends Stats"].Clear();
+
+        var legendsStats = data.analyticsKonFuze.legendsStatsByName;
+        var legendsKeys = new List<string>();
+        if (legendsStats != null) foreach (var key in legendsStats.Keys) legendsKeys.Add(key);
+        ModHelper.Log<EditPlayerData>($"Legends stats in the save: {string.Join(", ", legendsKeys)}");
+
+        foreach (var legend in Enum.GetValues<LegendsType>())
+        {
+            if (legend == LegendsType.None) continue;
+            Settings["Legends Stats"].Add(new LegendsStatsPlayerDataSetting(legend.ToString(),
+                legend == LegendsType.Frontier ? VanillaSprites.LegendFrontierShop : VanillaSprites.LegendRogueShop,
+                GetPlayer));
+        }
 
         InitDlcSettings();
         InitSocialSeasonSettings();

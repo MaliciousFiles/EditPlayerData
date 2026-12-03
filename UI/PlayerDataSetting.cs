@@ -893,6 +893,110 @@ public class TowerStatsPlayerDataSetting : PlayerDataSetting
     }
 }
 
+/**
+ * The stats of one Legends mode, for example Rogue or Frontier. The public profile shows these stats.
+ * The menu shows the tiles captured and the pops. A settings file sets all of the stats.
+ */
+public class LegendsStatsPlayerDataSetting : PlayerDataSetting
+{
+    private const string BasicPrefix = "basicStats.";
+
+    private static readonly System.Reflection.PropertyInfo[] LegendProperties = typeof(LegendsStats)
+        .GetProperties().Where(p => p.PropertyType == typeof(KonFuze) && p.CanWrite).ToArray();
+
+    // gameID is an id, not a stat.
+    private static readonly System.Reflection.PropertyInfo[] BasicProperties = typeof(BasicStats)
+        .GetProperties().Where(p => p.PropertyType == typeof(KonFuze) && p.CanWrite && p.Name != "gameID").ToArray();
+
+    private readonly string _legend;
+    private readonly Func<Btd6Player> _getPlayer;
+
+    public LegendsStatsPlayerDataSetting(string legend, string icon, Func<Btd6Player> getPlayer)
+        : base(legend + " Stats", icon)
+    {
+        _legend = legend;
+        _getPlayer = getPlayer;
+    }
+
+    private LegendsStats? Get()
+    {
+        var analytics = _getPlayer().Data.analyticsKonFuze;
+        if (analytics.legendsStatsByName != null && analytics.legendsStatsByName.TryGetValue(_legend, out var stats))
+        {
+            return stats;
+        }
+        return analytics.GetLegendsStatsByName(_legend);
+    }
+
+    private static void Set(Il2CppSystem.Object target, System.Reflection.PropertyInfo property, long value)
+    {
+        if (property.GetValue(target) is KonFuze konFuze) konFuze.Value = value;
+        else property.SetValue(target, new KonFuze_NoShuffle(value));
+    }
+
+    protected override ModHelperComponent GetValue()
+    {
+        var stats = Get();
+        var tiles = stats?.tilesCaptured?.ValueLong ?? 0;
+        var pops = stats?.basicStats?.bloonsPopped?.ValueLong ?? 0;
+        return ModHelperText.Create(new Info("Value", InfoPreset.FillParent),
+            $"{tiles:N0} tiles, {pops:N0} pops", 50);
+    }
+
+    protected override void ShowEditValuePopup(PopupScreen screen)
+    {
+        screen.ShowOkPopup("This setting has many values. Load a settings file to change them.");
+    }
+
+    public override void ResetToDefault()
+    {
+        _getPlayer().Data.analyticsKonFuze.legendsStatsByName?.Remove(_legend);
+        ReloadVisuals?.Invoke();
+    }
+
+    protected override void SerializeSelf(Utf8JsonWriter writer)
+    {
+        var stats = Get();
+        writer.WriteStartObject();
+        foreach (var property in LegendProperties)
+        {
+            var value = stats == null ? null : (KonFuze?) property.GetValue(stats);
+            writer.WriteNumber(property.Name, value?.ValueLong ?? 0);
+        }
+        foreach (var property in BasicProperties)
+        {
+            var value = stats?.basicStats == null ? null : (KonFuze?) property.GetValue(stats.basicStats);
+            writer.WriteNumber(BasicPrefix + property.Name, value?.ValueLong ?? 0);
+        }
+        writer.WriteEndObject();
+    }
+
+    protected override void DeserializeSelf(ref Utf8JsonReader reader)
+    {
+        var stats = Get();
+        if (stats != null) stats.basicStats ??= new BasicStats();
+
+        while (reader.Read() && reader.TokenType != JsonTokenType.EndObject)
+        {
+            var key = reader.GetString()!;
+            reader.Read();
+            var value = reader.GetInt64();
+            if (stats == null) continue; // The game has no stats for this Legends mode.
+
+            if (key.StartsWith(BasicPrefix))
+            {
+                var property = BasicProperties.FirstOrDefault(p => p.Name == key[BasicPrefix.Length..]);
+                if (property != null) Set(stats.basicStats, property, value);
+            }
+            else
+            {
+                var property = LegendProperties.FirstOrDefault(p => p.Name == key);
+                if (property != null) Set(stats, property, value);
+            }
+        }
+    }
+}
+
 public class RankPlayerDataSetting : PlayerDataSetting
 {
     private readonly Func<Btd6Player> _getPlayer;
