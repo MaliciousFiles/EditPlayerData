@@ -29,6 +29,7 @@ using Il2CppAssets.Scripts.Unity.Player;
 using Il2CppAssets.Scripts.Unity.UI_New.Achievements;
 using Il2CppAssets.Scripts.Unity.UI_New.ChallengeEditor;
 using Il2CppAssets.Scripts.Unity.UI_New.InGame;
+using Il2CppAssets.Scripts.Unity.UI_New.Legends;
 using Il2CppAssets.Scripts.Unity.UI_New.Popups;
 using Il2CppAssets.Scripts.Utils;
 using Il2CppInterop.Runtime;
@@ -78,7 +79,20 @@ public class EditPlayerDataMenu : ModGameMenu<ContentBrowser>
                     t =>
                     {
                         var save = GetFrontierSave();
-                        if (save != null) save.currency = t;
+                        if (save == null)
+                        {
+                            ModHelper.Warning<EditPlayerData>("No Frontier save is loaded. Open Frontier Legends one time, then set the bananite.");
+                            return;
+                        }
+                        save.currency = t;
+                        try
+                        {
+                            FrontierLegendsManager.SaveGame();
+                        }
+                        catch (Exception e)
+                        {
+                            ModHelper.Warning<EditPlayerData>($"Cannot save the Frontier save: {e.Message}");
+                        }
                     }),
                 new BoolPlayerDataSetting("Unlocked Big Bloons", VanillaSprites.BigBloonModeIcon, false,
                     () => GetPlayer().Data.unlockedBigBloons, t => GetPlayer().Data.unlockedBigBloons = t),
@@ -442,18 +456,6 @@ public class EditPlayerDataMenu : ModGameMenu<ContentBrowser>
         if (legendsStats != null) foreach (var key in legendsStats.Keys) legendsKeys.Add(key);
         ModHelper.Log<EditPlayerData>($"Legends stats in the save: {string.Join(", ", legendsKeys)}");
 
-        // The bananite setting needs a Frontier save. Log the saves, so that a reader can see why it is 0.
-        var frontierSaves = new List<string>();
-        if (data.legendsData.frontierSaves != null)
-        {
-            foreach (var save in data.legendsData.frontierSaves)
-            {
-                frontierSaves.Add($"{save.Key} (bananite {save.Value?.currency}, initialized {save.Value?.isInitialized})");
-            }
-        }
-        ModHelper.Log<EditPlayerData>($"Frontier saves: {(frontierSaves.Count == 0 ? "none" : string.Join(", ", frontierSaves))}, " +
-                                      $"selected: {data.legendsData.selectedFrontierSave ?? "none"}");
-
         foreach (var legend in Enum.GetValues<LegendsType>())
         {
             if (legend == LegendsType.None) continue;
@@ -464,6 +466,7 @@ public class EditPlayerDataMenu : ModGameMenu<ContentBrowser>
 
         InitDlcSettings();
         InitSocialSeasonSettings();
+        LogFrontierSaves();
 
         foreach (var item in GameData.Instance.trophyStoreItems.GetAllItems())
         {
@@ -901,15 +904,59 @@ public class EditPlayerDataMenu : ModGameMenu<ContentBrowser>
         return Game.Player;
     }
 
+    /**
+     * The bananite setting needs a loaded Frontier save. Log the saves, so that a reader can see why it is 0.
+     */
+    private static void LogFrontierSaves()
+    {
+        var legends = GetPlayer().Data.legendsData;
+        var saves = new List<string>();
+        if (legends.frontierSaves != null)
+        {
+            foreach (var save in legends.frontierSaves)
+            {
+                saves.Add(save.Value == null ? $"{save.Key} (not loaded)" : $"{save.Key} (bananite {save.Value.currency})");
+            }
+        }
+        var loaded = TryGetLoadedFrontierSave();
+        ModHelper.Log<EditPlayerData>($"Frontier saves: {(saves.Count == 0 ? "none" : string.Join(", ", saves))}, " +
+                                      $"selected: {legends.selectedFrontierSave ?? "none"}, " +
+                                      $"open in Frontier: {(loaded == null ? "none" : $"bananite {loaded.currency}")}");
+    }
+
+    // The static members of FrontierLegendsManager can need Frontier Legends. Do not stop the menu if they throw.
+    private static FrontierGameSaveData? TryGetLoadedFrontierSave()
+    {
+        try
+        {
+            return FrontierLegendsManager.FrontierSaveData;
+        }
+        catch (Exception e)
+        {
+            ModHelper.Warning<EditPlayerData>($"Cannot get the loaded Frontier save: {e.Message}");
+            return null;
+        }
+    }
+
     private static FrontierGameSaveData? GetFrontierSave()
     {
+        // The game gives the current Frontier save. It can be null when no save is loaded.
+        var loaded = TryGetLoadedFrontierSave();
+        if (loaded != null) return loaded;
+
+        // The profile has a key for each Frontier save, but the value is null until the game loads the save.
         var legends = GetPlayer().Data.legendsData;
         if (legends.frontierSaves == null) return null;
         if (legends.selectedFrontierSave != null &&
-            legends.frontierSaves.TryGetValue(legends.selectedFrontierSave, out var selected)) return selected;
+            legends.frontierSaves.TryGetValue(legends.selectedFrontierSave, out var selected) && selected != null)
+        {
+            return selected;
+        }
 
-        // A save can have no selected Frontier save. Then use a Frontier save that exists.
-        foreach (var save in legends.frontierSaves.Values) return save;
+        foreach (var save in legends.frontierSaves.Values)
+        {
+            if (save != null) return save;
+        }
         return null;
     }
 
@@ -918,6 +965,7 @@ public class EditPlayerDataMenu : ModGameMenu<ContentBrowser>
         _isOpen = true;
         InitDlcSettings();
         InitSocialSeasonSettings();
+        LogFrontierSaves();
 
         if (GetPlayer().OnlineData == null)
         {
