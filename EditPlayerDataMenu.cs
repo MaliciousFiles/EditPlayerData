@@ -748,8 +748,6 @@ public class EditPlayerDataMenu : ModGameMenu<ContentBrowser>
         verticalLayoutGroup.spacing = 50;
         verticalLayoutGroup.childControlWidth = true;
         verticalLayoutGroup.childControlHeight = true;
-        GameMenu.scrollRect.rectTransform.sizeDelta += new Vector2(0, 200);
-        GameMenu.scrollRect.rectTransform.localPosition += new Vector3(0, 100, 0);
         
         _topArea = GameMenu.GetComponentFromChildrenByName<RectTransform>("Container").gameObject
             .AddModHelperPanel(new Info("TopArea")
