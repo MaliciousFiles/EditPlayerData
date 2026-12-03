@@ -221,6 +221,9 @@ public class EditPlayerDataMenu : ModGameMenu<ContentBrowser>
             "Towers Placed", new List<PlayerDataSetting>() // uses a loop to reduce hard-coded values
         },
         {
+            "Tower Stats", new List<PlayerDataSetting>() // uses a loop to reduce hard-coded values
+        },
+        {
             "Artifacts", new List<PlayerDataSetting>() // uses a loop to reduce hard-coded values 
         }
     };
@@ -301,6 +304,7 @@ public class EditPlayerDataMenu : ModGameMenu<ContentBrowser>
         Settings["Banners"].Clear();
         Settings["Online Modes"].Clear();
         Settings["Towers Placed"].Clear();
+        Settings["Tower Stats"].Clear();
         
         // The general settings already have some DLCs. A sale item points to its base item.
         var dlcIds = Settings["General"].OfType<PurchasePlayerDataSetting>().Select(s => s.Id).ToHashSet();
@@ -339,6 +343,8 @@ public class EditPlayerDataMenu : ModGameMenu<ContentBrowser>
                         if (val) Game.Player.Data.unlockedHeroes.Add(skin.name);
                         else Game.Player.Data.unlockedHeroes.Remove(skin.name);
                     }));
+                Settings["Tower Stats"].Add(new TowerStatsPlayerDataSetting(
+                    LocalizationManager.Instance.Format(skin.name), skin.icon.AssetGUID, skin.baseTowerName, GetPlayer));
                 Settings["Towers Placed"].Add(new NumberPlayerDataSetting(
                     LocalizationManager.Instance.Format(skin.name),
                     skin.icon.AssetGUID, 0,
@@ -515,6 +521,8 @@ public class EditPlayerDataMenu : ModGameMenu<ContentBrowser>
 
             Settings["Instas"].Add(new InstaMonkeyPlayerDataSetting(tower, GetPlayer));
 
+            Settings["Tower Stats"].Add(new TowerStatsPlayerDataSetting(
+                LocalizationManager.Instance.Format(tower.towerId), tower.GetTower().icon.AssetGUID, tower.towerId, GetPlayer));
             Settings["Towers Placed"].Add(new NumberPlayerDataSetting(
                 LocalizationManager.Instance.Format(tower.towerId),
                 tower.GetTower().icon.AssetGUID, 0,

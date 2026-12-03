@@ -796,6 +796,88 @@ public class MapPlayerDataSetting : PlayerDataSetting
     }
 }
 
+/**
+ * The profile stats of one tower or hero, for example pops and games won.
+ * The menu shows the total pops. A settings file sets all of the stats.
+ */
+public class TowerStatsPlayerDataSetting : PlayerDataSetting
+{
+    // Each KonFuze property of NamedMonkeyStats is one stat. The property name is the key in the file.
+    private static readonly System.Reflection.PropertyInfo[] StatProperties = typeof(NamedMonkeyStats)
+        .GetProperties().Where(p => p.PropertyType == typeof(KonFuze) && p.CanWrite).ToArray();
+
+    private readonly string _towerId;
+    private readonly Func<Btd6Player> _getPlayer;
+
+    public TowerStatsPlayerDataSetting(string name, string icon, string towerId, Func<Btd6Player> getPlayer)
+        : base(name, icon)
+    {
+        _towerId = towerId;
+        _getPlayer = getPlayer;
+    }
+
+    private Il2CppSystem.Collections.Generic.Dictionary<string, NamedMonkeyStats> Dict =>
+        _getPlayer().Data.analyticsKonFuze.basicStats.towerSpecificStats;
+
+    private NamedMonkeyStats? Get() => Dict.TryGetValue(_towerId, out var stats) ? stats : null;
+
+    private NamedMonkeyStats GetOrCreate()
+    {
+        var stats = Get();
+        if (stats == null)
+        {
+            stats = new NamedMonkeyStats(_towerId) { baseTower = _towerId };
+            Dict[_towerId] = stats;
+        }
+        return stats;
+    }
+
+    protected override ModHelperComponent GetValue()
+    {
+        var pops = Get()?.totalPopCount?.ValueLong ?? 0;
+        return ModHelperText.Create(new Info("Value", InfoPreset.FillParent), pops.ToString("N0") + " pops", 60);
+    }
+
+    protected override void ShowEditValuePopup(PopupScreen screen)
+    {
+        screen.ShowOkPopup("This setting has many values. Load a settings file to change them.");
+    }
+
+    public override void ResetToDefault()
+    {
+        Dict.Remove(_towerId);
+        ReloadVisuals?.Invoke();
+    }
+
+    protected override void SerializeSelf(Utf8JsonWriter writer)
+    {
+        var stats = Get();
+        writer.WriteStartObject();
+        foreach (var property in StatProperties)
+        {
+            var value = stats == null ? null : (KonFuze?) property.GetValue(stats);
+            writer.WriteNumber(property.Name, value?.ValueLong ?? 0);
+        }
+        writer.WriteEndObject();
+    }
+
+    protected override void DeserializeSelf(ref Utf8JsonReader reader)
+    {
+        var stats = GetOrCreate();
+        while (reader.Read() && reader.TokenType != JsonTokenType.EndObject)
+        {
+            var key = reader.GetString();
+            reader.Read();
+            var property = StatProperties.FirstOrDefault(p => p.Name == key);
+            if (property == null) continue; // A stat that this game version does not have.
+
+            var value = reader.GetInt64();
+            if (property.GetValue(stats) is KonFuze konFuze) konFuze.Value = value;
+            else property.SetValue(stats, new KonFuze_NoShuffle(value));
+        }
+    }
+}
+
 public class RankPlayerDataSetting : PlayerDataSetting
 {
     private readonly Func<Btd6Player> _getPlayer;
