@@ -739,6 +739,9 @@ public class EditPlayerDataMenu : ModGameMenu<ContentBrowser>
         GameMenu.nextPageBtn.SetOnClick(() => SetPage((_pageIdx + 1) % NumPages));
         GameMenu.previousPageBtn.interactable = GameMenu.nextPageBtn.interactable = true;
         
+        // The game sets the scroll content in Open. This menu does not run Open.
+        if (GameMenu.scrollRect.content == null) GameMenu.scrollRect.content = GameMenu.gridLayoutGroup;
+
         // The content uses a grid layout. The entries must be in one column.
         var content = GameMenu.scrollRect.content.gameObject;
         var gridLayoutGroup = content.GetComponent<GridLayoutGroup>();
