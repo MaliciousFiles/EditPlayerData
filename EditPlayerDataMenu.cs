@@ -874,8 +874,13 @@ public class EditPlayerDataMenu : ModGameMenu<ContentBrowser>
     private static FrontierGameSaveData? GetFrontierSave()
     {
         var legends = GetPlayer().Data.legendsData;
-        return legends.selectedFrontierSave != null &&
-               legends.frontierSaves.TryGetValue(legends.selectedFrontierSave, out var save) ? save : null;
+        if (legends.frontierSaves == null) return null;
+        if (legends.selectedFrontierSave != null &&
+            legends.frontierSaves.TryGetValue(legends.selectedFrontierSave, out var selected)) return selected;
+
+        // A save can have no selected Frontier save. Then use a Frontier save that exists.
+        foreach (var save in legends.frontierSaves.Values) return save;
+        return null;
     }
 
     public override bool OnMenuOpened(Object data)
