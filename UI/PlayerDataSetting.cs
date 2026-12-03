@@ -863,17 +863,32 @@ public class TowerStatsPlayerDataSetting : PlayerDataSetting
 
     protected override void DeserializeSelf(ref Utf8JsonReader reader)
     {
-        var stats = GetOrCreate();
+        var values = new List<(System.Reflection.PropertyInfo Property, long Value)>();
         while (reader.Read() && reader.TokenType != JsonTokenType.EndObject)
         {
             var key = reader.GetString();
             reader.Read();
             var property = StatProperties.FirstOrDefault(p => p.Name == key);
             if (property == null) continue; // A stat that this game version does not have.
+            values.Add((property, reader.GetInt64()));
+        }
 
-            var value = reader.GetInt64();
-            if (property.GetValue(stats) is KonFuze konFuze) konFuze.Value = value;
-            else property.SetValue(stats, new KonFuze_NoShuffle(value));
+        // The profile shows the named monkey stats for a tower that has a name. Set them to the same values.
+        var targets = new List<NamedMonkeyStats> { GetOrCreate() };
+        foreach (var named in _getPlayer().Data.analyticsKonFuze.basicStats.namedMonkeyStats.Values)
+        {
+            if (named.baseTower != _towerId) continue;
+            targets.Add(named);
+            ModHelper.Log<EditPlayerData>($"Set the stats of the named monkey {named.name} ({_towerId})");
+        }
+
+        foreach (var stats in targets)
+        {
+            foreach (var (property, value) in values)
+            {
+                if (property.GetValue(stats) is KonFuze konFuze) konFuze.Value = value;
+                else property.SetValue(stats, new KonFuze_NoShuffle(value));
+            }
         }
     }
 }
