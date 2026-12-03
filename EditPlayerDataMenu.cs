@@ -360,10 +360,14 @@ public class EditPlayerDataMenu : ModGameMenu<ContentBrowser>
                 () => GetPlayer().Data.profilePerkData?.unlockedPerks?.Contains(id) ?? false,
                 t =>
                 {
-                    var perks = GetPlayer().Data.profilePerkData?.unlockedPerks;
-                    if (perks == null) return;
-                    if (t) perks.Add(id);
-                    else perks.Remove(id);
+                    // The game makes the perk data in a perks event. A player who did not play one has no perk data.
+                    var data = GetPlayer().Data;
+                    data.profilePerkData ??= new ProfilePerkData();
+                    data.profilePerkData.unlockedPerks ??= new Il2CppSystem.Collections.Generic.HashSet<string>();
+                    data.profilePerkData.activePerks ??= new Il2CppSystem.Collections.Generic.HashSet<string>();
+
+                    if (t) data.profilePerkData.unlockedPerks.Add(id);
+                    else data.profilePerkData.unlockedPerks.Remove(id);
                 }));
         }
     }
