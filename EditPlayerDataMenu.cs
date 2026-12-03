@@ -723,11 +723,16 @@ public class EditPlayerDataMenu : ModGameMenu<ContentBrowser>
             Settings["Online Modes"].RemoveAll(s => s.Name.StartsWith("CT")); // contested territory doesn't work w/o OnlineData
         }
         
-        GameMenu.GetComponentFromChildrenByName<NK_TextMeshProUGUI>("Title").SetText("Player Data");
+        // The browser tab is the menu title. The library tab has no function here.
+        GameMenu.contentBrowserTab.GetComponentFromChildrenByName<NK_TextMeshProUGUI>("Title").SetText("Player Data");
+        GameMenu.libraryTab.gameObject.SetActive(false);
 
-        RemoveChild("TopBar");
-        RemoveChild("Tabs");
+        RemoveChild("SearchBar");
+        RemoveChild("FiltersBar");
+        RemoveChild("FlavorDropdown");
         RemoveChild("RefreshBtn");
+        RemoveChild("ButtonsGroup");
+        RemoveChild("AccoladeNexusBtnGroup");
         GameMenu.requiresInternetObj.SetActive(false);
 
         GameMenu.previousPageBtn.SetOnClick(() => SetPage((_pageIdx - 1 + NumPages) % NumPages));
