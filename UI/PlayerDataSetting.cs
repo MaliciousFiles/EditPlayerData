@@ -321,7 +321,9 @@ public class ArtifactPlayerDataSetting : BoolPlayerDataSetting
 public class PurchasePlayerDataSetting : BoolPlayerDataSetting
 {
     private readonly string _id;
-    
+
+    public string Id => _id;
+
     private static void AddOneTimePurchaseItem(string id, LootFrom from)
     {
         var purchase = Game.Player.Data.purchase;
@@ -789,6 +791,207 @@ public class MapPlayerDataSetting : PlayerDataSetting
                             break;
                     }
                 }
+            }
+        }
+    }
+}
+
+/**
+ * The profile stats of one tower or hero, for example pops and games won.
+ * The menu shows the total pops. A settings file sets all of the stats.
+ */
+public class TowerStatsPlayerDataSetting : PlayerDataSetting
+{
+    // Each KonFuze property of NamedMonkeyStats is one stat. The property name is the key in the file.
+    private static readonly System.Reflection.PropertyInfo[] StatProperties = typeof(NamedMonkeyStats)
+        .GetProperties().Where(p => p.PropertyType == typeof(KonFuze) && p.CanWrite).ToArray();
+
+    private readonly string _towerId;
+    private readonly Func<Btd6Player> _getPlayer;
+
+    public TowerStatsPlayerDataSetting(string name, string icon, string towerId, Func<Btd6Player> getPlayer)
+        : base(name, icon)
+    {
+        _towerId = towerId;
+        _getPlayer = getPlayer;
+    }
+
+    private Il2CppSystem.Collections.Generic.Dictionary<string, NamedMonkeyStats> Dict =>
+        _getPlayer().Data.analyticsKonFuze.basicStats.towerSpecificStats;
+
+    private NamedMonkeyStats? Get() => Dict.TryGetValue(_towerId, out var stats) ? stats : null;
+
+    private NamedMonkeyStats GetOrCreate()
+    {
+        var stats = Get();
+        if (stats == null)
+        {
+            stats = new NamedMonkeyStats(_towerId) { baseTower = _towerId };
+            Dict[_towerId] = stats;
+        }
+        return stats;
+    }
+
+    protected override ModHelperComponent GetValue()
+    {
+        var pops = Get()?.totalPopCount?.ValueLong ?? 0;
+        return ModHelperText.Create(new Info("Value", InfoPreset.FillParent), pops.ToString("N0") + " pops", 60);
+    }
+
+    protected override void ShowEditValuePopup(PopupScreen screen)
+    {
+        screen.ShowOkPopup("This setting has many values. Load a settings file to change them.");
+    }
+
+    public override void ResetToDefault()
+    {
+        Dict.Remove(_towerId);
+        ReloadVisuals?.Invoke();
+    }
+
+    protected override void SerializeSelf(Utf8JsonWriter writer)
+    {
+        var stats = Get();
+        writer.WriteStartObject();
+        foreach (var property in StatProperties)
+        {
+            var value = stats == null ? null : (KonFuze?) property.GetValue(stats);
+            writer.WriteNumber(property.Name, value?.ValueLong ?? 0);
+        }
+        writer.WriteEndObject();
+    }
+
+    protected override void DeserializeSelf(ref Utf8JsonReader reader)
+    {
+        var values = new List<(System.Reflection.PropertyInfo Property, long Value)>();
+        while (reader.Read() && reader.TokenType != JsonTokenType.EndObject)
+        {
+            var key = reader.GetString();
+            reader.Read();
+            var property = StatProperties.FirstOrDefault(p => p.Name == key);
+            if (property == null) continue; // A stat that this game version does not have.
+            values.Add((property, reader.GetInt64()));
+        }
+
+        // The profile shows the named monkey stats for a tower that has a name. Set them to the same values.
+        var targets = new List<NamedMonkeyStats> { GetOrCreate() };
+        foreach (var named in _getPlayer().Data.analyticsKonFuze.basicStats.namedMonkeyStats.Values)
+        {
+            if (named.baseTower != _towerId) continue;
+            targets.Add(named);
+            ModHelper.Log<EditPlayerData>($"Set the stats of the named monkey {named.name} ({_towerId})");
+        }
+
+        foreach (var stats in targets)
+        {
+            foreach (var (property, value) in values)
+            {
+                if (property.GetValue(stats) is KonFuze konFuze) konFuze.Value = value;
+                else property.SetValue(stats, new KonFuze_NoShuffle(value));
+            }
+        }
+    }
+}
+
+/**
+ * The stats of one Legends mode, for example Rogue or Frontier. The public profile shows these stats.
+ * The menu shows the tiles captured and the pops. A settings file sets all of the stats.
+ */
+public class LegendsStatsPlayerDataSetting : PlayerDataSetting
+{
+    private const string BasicPrefix = "basicStats.";
+
+    private static readonly System.Reflection.PropertyInfo[] LegendProperties = typeof(LegendsStats)
+        .GetProperties().Where(p => p.PropertyType == typeof(KonFuze) && p.CanWrite).ToArray();
+
+    // gameID is an id, not a stat.
+    private static readonly System.Reflection.PropertyInfo[] BasicProperties = typeof(BasicStats)
+        .GetProperties().Where(p => p.PropertyType == typeof(KonFuze) && p.CanWrite && p.Name != "gameID").ToArray();
+
+    private readonly string _legend;
+    private readonly Func<Btd6Player> _getPlayer;
+
+    public LegendsStatsPlayerDataSetting(string legend, string icon, Func<Btd6Player> getPlayer)
+        : base(legend + " Stats", icon)
+    {
+        _legend = legend;
+        _getPlayer = getPlayer;
+    }
+
+    private LegendsStats? Get()
+    {
+        var analytics = _getPlayer().Data.analyticsKonFuze;
+        if (analytics.legendsStatsByName != null && analytics.legendsStatsByName.TryGetValue(_legend, out var stats))
+        {
+            return stats;
+        }
+        return analytics.GetLegendsStatsByName(_legend);
+    }
+
+    private static void Set(Il2CppSystem.Object target, System.Reflection.PropertyInfo property, long value)
+    {
+        if (property.GetValue(target) is KonFuze konFuze) konFuze.Value = value;
+        else property.SetValue(target, new KonFuze_NoShuffle(value));
+    }
+
+    protected override ModHelperComponent GetValue()
+    {
+        var stats = Get();
+        var tiles = stats?.tilesCaptured?.ValueLong ?? 0;
+        var pops = stats?.basicStats?.bloonsPopped?.ValueLong ?? 0;
+        return ModHelperText.Create(new Info("Value", InfoPreset.FillParent),
+            $"{tiles:N0} tiles, {pops:N0} pops", 50);
+    }
+
+    protected override void ShowEditValuePopup(PopupScreen screen)
+    {
+        screen.ShowOkPopup("This setting has many values. Load a settings file to change them.");
+    }
+
+    public override void ResetToDefault()
+    {
+        _getPlayer().Data.analyticsKonFuze.legendsStatsByName?.Remove(_legend);
+        ReloadVisuals?.Invoke();
+    }
+
+    protected override void SerializeSelf(Utf8JsonWriter writer)
+    {
+        var stats = Get();
+        writer.WriteStartObject();
+        foreach (var property in LegendProperties)
+        {
+            var value = stats == null ? null : (KonFuze?) property.GetValue(stats);
+            writer.WriteNumber(property.Name, value?.ValueLong ?? 0);
+        }
+        foreach (var property in BasicProperties)
+        {
+            var value = stats?.basicStats == null ? null : (KonFuze?) property.GetValue(stats.basicStats);
+            writer.WriteNumber(BasicPrefix + property.Name, value?.ValueLong ?? 0);
+        }
+        writer.WriteEndObject();
+    }
+
+    protected override void DeserializeSelf(ref Utf8JsonReader reader)
+    {
+        var stats = Get();
+        if (stats != null) stats.basicStats ??= new BasicStats();
+
+        while (reader.Read() && reader.TokenType != JsonTokenType.EndObject)
+        {
+            var key = reader.GetString()!;
+            reader.Read();
+            var value = reader.GetInt64();
+            if (stats == null) continue; // The game has no stats for this Legends mode.
+
+            if (key.StartsWith(BasicPrefix))
+            {
+                var property = BasicProperties.FirstOrDefault(p => p.Name == key[BasicPrefix.Length..]);
+                if (property != null) Set(stats.basicStats, property, value);
+            }
+            else
+            {
+                var property = LegendProperties.FirstOrDefault(p => p.Name == key);
+                if (property != null) Set(stats, property, value);
             }
         }
     }

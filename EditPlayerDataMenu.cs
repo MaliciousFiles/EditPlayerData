@@ -17,6 +17,7 @@ using Il2CppAssets.Scripts.Data;
 using Il2CppAssets.Scripts.Data.Boss;
 using Il2CppAssets.Scripts.Data.Feats;
 using Il2CppAssets.Scripts.Data.Legends;
+using Il2CppAssets.Scripts.Data.Store;
 using Il2CppAssets.Scripts.Models;
 using Il2CppAssets.Scripts.Models.Artifacts;
 using Il2CppAssets.Scripts.Models.Profile;
@@ -28,6 +29,7 @@ using Il2CppAssets.Scripts.Unity.Player;
 using Il2CppAssets.Scripts.Unity.UI_New.Achievements;
 using Il2CppAssets.Scripts.Unity.UI_New.ChallengeEditor;
 using Il2CppAssets.Scripts.Unity.UI_New.InGame;
+using Il2CppAssets.Scripts.Unity.UI_New.Legends;
 using Il2CppAssets.Scripts.Unity.UI_New.Popups;
 using Il2CppAssets.Scripts.Utils;
 using Il2CppInterop.Runtime;
@@ -58,6 +60,8 @@ public class EditPlayerDataMenu : ModGameMenu<ContentBrowser>
                 new PurchasePlayerDataSetting("Unlocked Frontier Legends", VanillaSprites.LegendFrontierShop, "btd6_legendsfrontier", LootFrom.iap),
                 new PurchasePlayerDataSetting("Unlocked Map Editor", VanillaSprites.MapEditorBtn, "btd6_mapeditorsupporter_new", LootFrom.iap,
                     t => GetPlayer().Data.hasUnlockedMapEditor = t),
+                new BoolPlayerDataSetting("Unlocked Creator Hub", VanillaSprites.CreatorHubUnlock, false,
+                    () => GetPlayer().Data.hasUnlockedCreatorHub, t => GetPlayer().Data.hasUnlockedCreatorHub = t),
                 new KonFuzePlayerDataSetting("Monkey Money", VanillaSprites.MonkeyMoneyShop, 0,
                     () => GetPlayer().Data.monkeyMoney),
                 new MonkeyKnowledgePlayerDataSetting("Monkey Knowledge", VanillaSprites.KnowledgeIcon, 0,
@@ -69,6 +73,27 @@ public class EditPlayerDataMenu : ModGameMenu<ContentBrowser>
                     t => GetPlayer().GainTrophies(t - GetPlayer().Data.trophies.ValueInt, "")),
                 new NumberPlayerDataSetting("Rogue XP", VanillaSprites.RogueXpShopIconLarge, 0,
                     () => GetPlayer().Data.legendsData.rogueLegendXp, t => GetPlayer().Data.legendsData.rogueLegendXp = t),
+                // Bananite is the currency of the selected Frontier Legends save.
+                new NumberPlayerDataSetting("Frontier Bananite", VanillaSprites.LegendFrontierShop, 0,
+                    () => (int) (GetFrontierSave()?.currency ?? 0),
+                    t =>
+                    {
+                        var save = GetFrontierSave();
+                        if (save == null)
+                        {
+                            ModHelper.Warning<EditPlayerData>("No Frontier save is loaded. Open Frontier Legends one time, then set the bananite.");
+                            return;
+                        }
+                        save.currency = t;
+                        try
+                        {
+                            FrontierLegendsManager.SaveGame();
+                        }
+                        catch (Exception e)
+                        {
+                            ModHelper.Warning<EditPlayerData>($"Cannot save the Frontier save: {e.Message}");
+                        }
+                    }),
                 new BoolPlayerDataSetting("Unlocked Big Bloons", VanillaSprites.BigBloonModeIcon, false,
                     () => GetPlayer().Data.unlockedBigBloons, t => GetPlayer().Data.unlockedBigBloons = t),
                 new BoolPlayerDataSetting("Unlocked Small Bloons", VanillaSprites.SmallBloonModeIcon, false,
@@ -100,7 +125,13 @@ public class EditPlayerDataMenu : ModGameMenu<ContentBrowser>
             }
         },
         {
-            "Trophy Store", new List<PlayerDataSetting>() // uses a loop to reduce hard-coded values             
+            "DLC", new List<PlayerDataSetting>() // uses a loop to reduce hard-coded values
+        },
+        {
+            "Social Season", new List<PlayerDataSetting>() // uses a loop to reduce hard-coded values
+        },
+        {
+            "Trophy Store", new List<PlayerDataSetting>() // uses a loop to reduce hard-coded values
         },
         {
             "Skins", new List<PlayerDataSetting>() // uses a loop to reduce hard-coded values
@@ -153,7 +184,8 @@ public class EditPlayerDataMenu : ModGameMenu<ContentBrowser>
                     () => GetPlayer().Data.analyticsKonFuze.basicStats.camosPopped),
                 new KonFuzePlayerDataSetting("Lead Bloons Popped", VanillaSprites.LeadBloonIcon, 0,
                     () => GetPlayer().Data.analyticsKonFuze.basicStats.leadPopped),
-                new KonFuzePlayerDataSetting("Purple Bloons Popped", VanillaSprites.PurpleBloonIcon, 0,
+                new KonFuzePlayerDataSetting("Fortified Bloons Popped", VanillaSprites.FortifiedBloonsIcon, 0,
+                    () => GetPlayer().Data.analyticsKonFuze.basicStats.fortifiedPopped),                new KonFuzePlayerDataSetting("Purple Bloons Popped", VanillaSprites.PurpleBloonIcon, 0,
                     () => GetPlayer().Data.analyticsKonFuze.basicStats.purplesPopped),
                 new KonFuzePlayerDataSetting("Regrow Bloons Popped", VanillaSprites.RegrowBloonIcon, 0,
                     () => GetPlayer().Data.analyticsKonFuze.basicStats.regrowPopped),
@@ -183,7 +215,8 @@ public class EditPlayerDataMenu : ModGameMenu<ContentBrowser>
                     () => GetPlayer().Data.analyticsKonFuze.basicStats.instaMonkeysUsed),
                 new NumberPlayerDataSetting("Daily Reward Chests Opened", VanillaSprites.DailyChestIcon, 0,
                     () => GetPlayer().Data.dailyRewardIndex, t => GetPlayer().Data.dailyRewardIndex = t),
-                new KonFuzePlayerDataSetting("Daily Reward Chests Opened", VanillaSprites.DailyChestIcon, 0,
+                // This name must be different from the setting above. The id of a setting is its name and icon.
+                new KonFuzePlayerDataSetting("Daily Rewards Claimed", VanillaSprites.DailyChestIcon, 0,
                     () => GetPlayer().Data.analyticsKonFuze.dailyReidCount),
                 new NumberPlayerDataSetting("Challenges Completed", VanillaSprites.ChallengesIcon, 0,
                     () => GetPlayer().Data.totalDailyChallengesCompleted, t => GetPlayer().Data.totalDailyChallengesCompleted = t),
@@ -214,6 +247,12 @@ public class EditPlayerDataMenu : ModGameMenu<ContentBrowser>
         },
         {
             "Towers Placed", new List<PlayerDataSetting>() // uses a loop to reduce hard-coded values
+        },
+        {
+            "Tower Stats", new List<PlayerDataSetting>() // uses a loop to reduce hard-coded values
+        },
+        {
+            "Legends Stats", new List<PlayerDataSetting>() // uses a loop to reduce hard-coded values
         },
         {
             "Artifacts", new List<PlayerDataSetting>() // uses a loop to reduce hard-coded values 
@@ -266,6 +305,14 @@ public class EditPlayerDataMenu : ModGameMenu<ContentBrowser>
             var category = reader.GetString()!;
 
             reader.Read(); // start object
+            // A file can have a category or a setting that this version does not have. Skip its value,
+            // or the reader reads the inside of the value as the next names.
+            if (!Settings.TryGetValue(category, out var settings))
+            {
+                reader.Skip();
+                continue;
+            }
+
             while (reader.Read())
             {
                 if (reader.TokenType == JsonTokenType.EndObject) break;
@@ -273,7 +320,13 @@ public class EditPlayerDataMenu : ModGameMenu<ContentBrowser>
                 var settingId = reader.GetString()!;
 
                 reader.Read();
-                Settings[category].Find(s => s.GetId() == settingId)?.Deserialize(ref reader);
+                var setting = settings.Find(s => s.GetId() == settingId);
+                if (setting == null)
+                {
+                    reader.Skip();
+                    continue;
+                }
+                setting.Deserialize(ref reader);
             }
         }
     }
@@ -281,6 +334,120 @@ public class EditPlayerDataMenu : ModGameMenu<ContentBrowser>
     private static bool _isOpen;
 
     private const int EntriesPerPage = 5;
+
+    /**
+     * The store items can load after the profile. The menu calls this again when it opens.
+     */
+    private static void InitDlcSettings()
+    {
+        Settings["DLC"].Clear();
+
+        // The general settings already have some DLCs. A sale item points to its base item.
+        var dlcIds = Settings["General"].OfType<PurchasePlayerDataSetting>().Select(s => s.Id).ToHashSet();
+        var storeItems = GameData.Instance.storeItems.storeItems;
+        foreach (var item in storeItems)
+        {
+            // IsDlc is true only for the Steam DLCs. The other packs are one-time items or prop packs.
+            // Consumables, for example monkey money, are not one-time items.
+            var isPack = item.IsDlc || item.isOneTimeConsumable || item.isPropPack;
+            if (!isPack || item.productType != ProductModelType.Standard || string.IsNullOrEmpty(item.loot) ||
+                !string.IsNullOrEmpty(item.overridesProductID) || !dlcIds.Add(item.productID)) continue;
+
+            var title = item.GetLocalizedTitle(LocalizationManager.Instance.Cast<ILocProvider>());
+            Settings["DLC"].Add(new PurchasePlayerDataSetting(string.IsNullOrEmpty(title) ? item.productID : title,
+                item.icon?.AssetGUID ?? "", item.productID, LootFrom.iap,
+                // The loot holds the contents of the DLC, for example prop packs and skins.
+                t => { if (t) item.GetLootSet()?.Apply(LootFrom.iap); }));
+        }
+        ModHelper.Log<EditPlayerData>($"Found {Settings["DLC"].Count} DLC items in {storeItems.Count} store items");
+    }
+
+    /**
+     * The social season badges and perks. The game data can load after the profile, so the menu calls this again.
+     */
+    private static void InitSocialSeasonSettings()
+    {
+        Settings["Social Season"].Clear();
+
+        // The tier and champion badges have the season number -1, because each season has them.
+        // The ultimate badges have a season number. The highest season number gives the number of seasons.
+        var badges = GameData.Instance.socialSeasonBadges.badgeDatas;
+        var seasons = 0;
+        foreach (var badge in badges) seasons = Math.Max(seasons, badge.seasonNumber);
+
+        for (var season = 1; season <= seasons; season++)
+        {
+            foreach (var badge in badges)
+            {
+                if (badge.seasonNumber == season || badge.seasonNumber < 0) AddSocialSeasonBadgeSetting(badge.badgeType, season);
+            }
+        }
+
+        foreach (var perk in GameData.Instance.perkData.perkDatas)
+        {
+            var id = perk.Key;
+            var model = perk.Value.model;
+            Settings["Social Season"].Add(new BoolPlayerDataSetting(
+                LocalizationManager.Instance.Format(model.title) + " Perk", model.icon?.AssetGUID ?? VanillaSprites.EventSocialSeasonsIcon, false,
+                () => GetPlayer().Data.profilePerkData?.unlockedPerks?.Contains(id) ?? false,
+                t =>
+                {
+                    // The game makes the perk data in a perks event. A player who did not play one has no perk data.
+                    var data = GetPlayer().Data;
+                    data.profilePerkData ??= new ProfilePerkData();
+                    data.profilePerkData.unlockedPerks ??= new Il2CppSystem.Collections.Generic.HashSet<string>();
+                    data.profilePerkData.activePerks ??= new Il2CppSystem.Collections.Generic.HashSet<string>();
+
+                    if (t) data.profilePerkData.unlockedPerks.Add(id);
+                    else data.profilePerkData.unlockedPerks.Remove(id);
+                }));
+        }
+    }
+
+    private static void AddSocialSeasonBadgeSetting(SocialSeasonBadgeType type, int season)
+    {
+        var sprite = type switch
+        {
+            SocialSeasonBadgeType.SeasonChampion => VanillaSprites.SocialSeasonsChampionMedal,
+            SocialSeasonBadgeType.SeasonUltimate => VanillaSprites.EventSocialSeasonsIcon,
+            _ => VanillaSprites.ByName.TryGetValue($"SocialSeasons{type.ToString().Replace("Season", "")}Medal",
+                out var guid) ? guid : VanillaSprites.EventSocialSeasonsIcon
+        };
+
+        // The game adds a badge with its own method, so the mod does not need the save format.
+        // A badge cannot be removed.
+        Settings["Social Season"].Add(new BoolPlayerDataSetting($"Season {season} {type.ToString().Replace("Season", "")} Badge",
+            sprite, false,
+            () => HasSocialSeasonBadge(type, season),
+            t => { if (t && !HasSocialSeasonBadge(type, season)) GetPlayer().AddSocialSeasonBadge(type, season, LootFrom.unknown); }
+        ).Unlockable(() => !HasSocialSeasonBadge(type, season),
+            () => GetPlayer().AddSocialSeasonBadge(type, season, LootFrom.unknown)));
+    }
+
+    private static bool HasSocialSeasonBadge(SocialSeasonBadgeType type, int season)
+    {
+        var data = GetPlayer().Data;
+
+        // The tier badges are sequential. The game keeps the highest tier of each season.
+        if (type.IsSequentialBadge())
+        {
+            return data.socialSeasonBadgesSequential != null &&
+                   data.socialSeasonBadgesSequential.TryGetValue(season, out var highest) &&
+                   Enum.TryParse<SocialSeasonBadgeType>(highest, out var highestType) && highestType >= type;
+        }
+
+        // The game keeps the seasons of the champion badges in championSocialSeasons.
+        if (type == SocialSeasonBadgeType.SeasonChampion && data.championSocialSeasons != null &&
+            data.championSocialSeasons.Contains(season)) return true;
+
+        // An old save has the other badges as keys in badgesEarned. A migrated save can have no badgesEarned.
+        if (data.badgesEarned == null) return false;
+        foreach (var key in data.badgesEarned.Keys)
+        {
+            if (key.Contains(type.ToString()) && key.Contains(season.ToString())) return true;
+        }
+        return false;
+    }
 
     public static void InitSettings(ProfileModel data)
     {
@@ -295,7 +462,26 @@ public class EditPlayerDataMenu : ModGameMenu<ContentBrowser>
         Settings["Banners"].Clear();
         Settings["Online Modes"].Clear();
         Settings["Towers Placed"].Clear();
-        
+        Settings["Tower Stats"].Clear();
+        Settings["Legends Stats"].Clear();
+
+        var legendsStats = data.analyticsKonFuze.legendsStatsByName;
+        var legendsKeys = new List<string>();
+        if (legendsStats != null) foreach (var key in legendsStats.Keys) legendsKeys.Add(key);
+        ModHelper.Log<EditPlayerData>($"Legends stats in the save: {string.Join(", ", legendsKeys)}");
+
+        foreach (var legend in Enum.GetValues<LegendsType>())
+        {
+            if (legend == LegendsType.None) continue;
+            Settings["Legends Stats"].Add(new LegendsStatsPlayerDataSetting(legend.ToString(),
+                legend == LegendsType.Frontier ? VanillaSprites.LegendFrontierShop : VanillaSprites.LegendRogueShop,
+                GetPlayer));
+        }
+
+        InitDlcSettings();
+        InitSocialSeasonSettings();
+        LogFrontierSaves(data);
+
         foreach (var item in GameData.Instance.trophyStoreItems.GetAllItems())
         {
             Settings["Trophy Store"].Add(new BoolPlayerDataSetting(item.GetLocalizedShortName()+" Enabled", item.icon.AssetGUID,
@@ -319,6 +505,8 @@ public class EditPlayerDataMenu : ModGameMenu<ContentBrowser>
                         if (val) Game.Player.Data.unlockedHeroes.Add(skin.name);
                         else Game.Player.Data.unlockedHeroes.Remove(skin.name);
                     }));
+                Settings["Tower Stats"].Add(new TowerStatsPlayerDataSetting(
+                    LocalizationManager.Instance.Format(skin.name), skin.icon.AssetGUID, skin.baseTowerName, GetPlayer));
                 Settings["Towers Placed"].Add(new NumberPlayerDataSetting(
                     LocalizationManager.Instance.Format(skin.name),
                     skin.icon.AssetGUID, 0,
@@ -495,6 +683,8 @@ public class EditPlayerDataMenu : ModGameMenu<ContentBrowser>
 
             Settings["Instas"].Add(new InstaMonkeyPlayerDataSetting(tower, GetPlayer));
 
+            Settings["Tower Stats"].Add(new TowerStatsPlayerDataSetting(
+                LocalizationManager.Instance.Format(tower.towerId), tower.GetTower().icon.AssetGUID, tower.towerId, GetPlayer));
             Settings["Towers Placed"].Add(new NumberPlayerDataSetting(
                 LocalizationManager.Instance.Format(tower.towerId),
                 tower.GetTower().icon.AssetGUID, 0,
@@ -547,6 +737,20 @@ public class EditPlayerDataMenu : ModGameMenu<ContentBrowser>
             foreach (var artifact in list) {
                 Settings["Artifacts"].Add(new ArtifactPlayerDataSetting(artifact));
             }
+        }
+
+        // The Legends medals. The save has an entry for each medal that the player has. The mod changes only
+        // these entries, because the key format of a new entry is not known.
+        foreach (var key in data.legendsData.savedLegendMedals.Keys)
+        {
+            Settings["Online Modes"].Add(new NumberPlayerDataSetting($"{key} Legends Medals",
+                VanillaSprites.LegendRogueShop, 0,
+                () => GetPlayer().Data.legendsData.savedLegendMedals.TryGetValue(key, out var medal) ? medal.normalBadges.ValueInt : 0,
+                t => { if (GetPlayer().Data.legendsData.savedLegendMedals.TryGetValue(key, out var medal)) medal.normalBadges.Value = t; }));
+            Settings["Online Modes"].Add(new NumberPlayerDataSetting($"{key} Legends Completed Medals",
+                VanillaSprites.LegendFrontierShop, 0,
+                () => GetPlayer().Data.legendsData.savedLegendMedals.TryGetValue(key, out var medal) ? medal.completedBadge.ValueInt : 0,
+                t => { if (GetPlayer().Data.legendsData.savedLegendMedals.TryGetValue(key, out var medal)) medal.completedBadge.Value = t; }));
         }
 
         foreach (var boss in Enum.GetValues<BossType>())
@@ -714,33 +918,110 @@ public class EditPlayerDataMenu : ModGameMenu<ContentBrowser>
         return Game.Player;
     }
 
+    /**
+     * The bananite setting needs a loaded Frontier save. Log the saves, so that a reader can see why it is 0.
+     */
+    // At profile load, Game.Player can be null, so the caller gives the profile. This log must not stop the caller.
+    private static void LogFrontierSaves(ProfileModel data)
+    {
+        try
+        {
+            var legends = data.legendsData;
+            var saves = new List<string>();
+            if (legends?.frontierSaves != null)
+            {
+                foreach (var save in legends.frontierSaves)
+                {
+                    saves.Add(save.Value == null ? $"{save.Key} (not loaded)" : $"{save.Key} (bananite {save.Value.currency})");
+                }
+            }
+            var loaded = TryGetLoadedFrontierSave();
+            ModHelper.Log<EditPlayerData>($"Frontier saves: {(saves.Count == 0 ? "none" : string.Join(", ", saves))}, " +
+                                          $"selected: {legends?.selectedFrontierSave ?? "none"}, " +
+                                          $"loaded: {(loaded == null ? "none" : $"bananite {loaded.currency}")}");
+        }
+        catch (Exception e)
+        {
+            ModHelper.Warning<EditPlayerData>($"Cannot log the Frontier saves: {e.Message}");
+        }
+    }
+
+    // FrontierSaveData throws before the game sets up Frontier Legends, for example at profile load.
+    // This is normal, so the mod does not log it. Then the caller uses the profile saves.
+    private static FrontierGameSaveData? TryGetLoadedFrontierSave()
+    {
+        try
+        {
+            return FrontierLegendsManager.FrontierSaveData;
+        }
+        catch (Exception)
+        {
+            return null;
+        }
+    }
+
+    private static FrontierGameSaveData? GetFrontierSave()
+    {
+        // The game gives the current Frontier save. It can be null when no save is loaded.
+        var loaded = TryGetLoadedFrontierSave();
+        if (loaded != null) return loaded;
+
+        // The profile has a key for each Frontier save, but the value is null until the game loads the save.
+        var legends = GetPlayer().Data.legendsData;
+        if (legends.frontierSaves == null) return null;
+        if (legends.selectedFrontierSave != null &&
+            legends.frontierSaves.TryGetValue(legends.selectedFrontierSave, out var selected) && selected != null)
+        {
+            return selected;
+        }
+
+        foreach (var save in legends.frontierSaves.Values)
+        {
+            if (save != null) return save;
+        }
+        return null;
+    }
+
     public override bool OnMenuOpened(Object data)
     {
         _isOpen = true;
+        InitDlcSettings();
+        InitSocialSeasonSettings();
+        LogFrontierSaves(GetPlayer().Data);
 
         if (GetPlayer().OnlineData == null)
         {
             Settings["Online Modes"].RemoveAll(s => s.Name.StartsWith("CT")); // contested territory doesn't work w/o OnlineData
         }
         
-        GameMenu.GetComponentFromChildrenByName<NK_TextMeshProUGUI>("Title").SetText("Player Data");
+        // The browser tab is the menu title. The library tab has no function here.
+        GameMenu.contentBrowserTab.GetComponentFromChildrenByName<NK_TextMeshProUGUI>("Title").SetText("Player Data");
+        GameMenu.libraryTab.gameObject.SetActive(false);
 
-        RemoveChild("TopBar");
-        RemoveChild("Tabs");
+        RemoveChild("SearchBar");
+        RemoveChild("FiltersBar");
+        RemoveChild("FlavorDropdown");
         RemoveChild("RefreshBtn");
+        RemoveChild("ButtonsGroup");
+        RemoveChild("AccoladeNexusBtnGroup");
         GameMenu.requiresInternetObj.SetActive(false);
 
         GameMenu.previousPageBtn.SetOnClick(() => SetPage((_pageIdx - 1 + NumPages) % NumPages));
         GameMenu.nextPageBtn.SetOnClick(() => SetPage((_pageIdx + 1) % NumPages));
         GameMenu.previousPageBtn.interactable = GameMenu.nextPageBtn.interactable = true;
         
-        var verticalLayoutGroup = GameMenu.scrollRect.content.GetComponent<VerticalLayoutGroup>();
+        // The game sets the scroll content in Open. This menu does not run Open.
+        if (GameMenu.scrollRect.content == null) GameMenu.scrollRect.content = GameMenu.gridLayoutGroup;
+
+        // The content uses a grid layout. The entries must be in one column.
+        var content = GameMenu.scrollRect.content.gameObject;
+        var gridLayoutGroup = content.GetComponent<GridLayoutGroup>();
+        if (gridLayoutGroup != null) UnityEngine.Object.DestroyImmediate(gridLayoutGroup);
+        var verticalLayoutGroup = content.GetComponent<VerticalLayoutGroup>() ?? content.AddComponent<VerticalLayoutGroup>();
         verticalLayoutGroup.SetPadding(50);
         verticalLayoutGroup.spacing = 50;
         verticalLayoutGroup.childControlWidth = true;
         verticalLayoutGroup.childControlHeight = true;
-        GameMenu.scrollRect.rectTransform.sizeDelta += new Vector2(0, 200);
-        GameMenu.scrollRect.rectTransform.localPosition += new Vector3(0, 100, 0);
         
         _topArea = GameMenu.GetComponentFromChildrenByName<RectTransform>("Container").gameObject
             .AddModHelperPanel(new Info("TopArea")
@@ -910,7 +1191,15 @@ public class EditPlayerDataMenu : ModGameMenu<ContentBrowser>
 
     private void RemoveChild(string name)
     {
-        GameMenu.GetComponentFromChildrenByName<RectTransform>(name).gameObject.active = false;
+        // A game update can remove or rename a child. Do not stop the menu if this occurs.
+        var child = GameMenu.GetComponentFromChildrenByName<RectTransform>(name);
+        if (child == null)
+        {
+            ModHelper.Warning<EditPlayerData>($"The content browser has no child with the name {name}");
+            return;
+        }
+
+        child.gameObject.active = false;
     }
     
     [HarmonyPatch(typeof(TMP_InputField), nameof(TMP_InputField.KeyPressed))]
