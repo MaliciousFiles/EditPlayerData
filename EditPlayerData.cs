@@ -33,7 +33,9 @@ public class EditPlayerData : BloonsTD6Mod
 
     public override void OnApplicationStart()
     {
-        File.Delete(Path.Join(MelonEnvironment.GameRootDirectory, "Btd6ModHelper", "Data", $"{ModHelperData.Name}.json"));
+        // File.Delete throws when the folder does not exist, for example before Mod Helper makes its data folder.
+        var modHelperData = Path.Join(MelonEnvironment.GameRootDirectory, "Btd6ModHelper", "Data", $"{ModHelperData.Name}.json");
+        if (File.Exists(modHelperData)) File.Delete(modHelperData);
         Directory.CreateDirectory("EditPlayerData");
         ModHelper.Log<EditPlayerData>($"EditPlayerData v{ModHelperData.Version} loaded!");
     }
