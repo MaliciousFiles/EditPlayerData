@@ -201,7 +201,8 @@ public class EditPlayerDataMenu : ModGameMenu<ContentBrowser>
                     () => GetPlayer().Data.analyticsKonFuze.basicStats.instaMonkeysUsed),
                 new NumberPlayerDataSetting("Daily Reward Chests Opened", VanillaSprites.DailyChestIcon, 0,
                     () => GetPlayer().Data.dailyRewardIndex, t => GetPlayer().Data.dailyRewardIndex = t),
-                new KonFuzePlayerDataSetting("Daily Reward Chests Opened", VanillaSprites.DailyChestIcon, 0,
+                // This name must be different from the setting above. The id of a setting is its name and icon.
+                new KonFuzePlayerDataSetting("Daily Rewards Claimed", VanillaSprites.DailyChestIcon, 0,
                     () => GetPlayer().Data.analyticsKonFuze.dailyReidCount),
                 new NumberPlayerDataSetting("Challenges Completed", VanillaSprites.ChallengesIcon, 0,
                     () => GetPlayer().Data.totalDailyChallengesCompleted, t => GetPlayer().Data.totalDailyChallengesCompleted = t),
