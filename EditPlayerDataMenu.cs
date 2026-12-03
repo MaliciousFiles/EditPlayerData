@@ -946,16 +946,16 @@ public class EditPlayerDataMenu : ModGameMenu<ContentBrowser>
         }
     }
 
-    // The static members of FrontierLegendsManager can need Frontier Legends. Do not stop the menu if they throw.
+    // FrontierSaveData throws before the game sets up Frontier Legends, for example at profile load.
+    // This is normal, so the mod does not log it. Then the caller uses the profile saves.
     private static FrontierGameSaveData? TryGetLoadedFrontierSave()
     {
         try
         {
             return FrontierLegendsManager.FrontierSaveData;
         }
-        catch (Exception e)
+        catch (Exception)
         {
-            ModHelper.Warning<EditPlayerData>($"Cannot get the loaded Frontier save: {e.Message}");
             return null;
         }
     }
