@@ -321,7 +321,9 @@ public class ArtifactPlayerDataSetting : BoolPlayerDataSetting
 public class PurchasePlayerDataSetting : BoolPlayerDataSetting
 {
     private readonly string _id;
-    
+
+    public string Id => _id;
+
     private static void AddOneTimePurchaseItem(string id, LootFrom from)
     {
         var purchase = Game.Player.Data.purchase;

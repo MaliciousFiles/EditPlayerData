@@ -102,7 +102,10 @@ public class EditPlayerDataMenu : ModGameMenu<ContentBrowser>
             }
         },
         {
-            "Trophy Store", new List<PlayerDataSetting>() // uses a loop to reduce hard-coded values             
+            "DLC", new List<PlayerDataSetting>() // uses a loop to reduce hard-coded values
+        },
+        {
+            "Trophy Store", new List<PlayerDataSetting>() // uses a loop to reduce hard-coded values
         },
         {
             "Skins", new List<PlayerDataSetting>() // uses a loop to reduce hard-coded values
@@ -286,6 +289,7 @@ public class EditPlayerDataMenu : ModGameMenu<ContentBrowser>
 
     public static void InitSettings(ProfileModel data)
     {
+        Settings["DLC"].Clear();
         Settings["Trophy Store"].Clear();
         Settings["Skins"].Clear();
         Settings["Heroes"].Clear();
@@ -298,6 +302,20 @@ public class EditPlayerDataMenu : ModGameMenu<ContentBrowser>
         Settings["Online Modes"].Clear();
         Settings["Towers Placed"].Clear();
         
+        // The general settings already have some DLCs. A sale item points to its base item.
+        var dlcIds = Settings["General"].OfType<PurchasePlayerDataSetting>().Select(s => s.Id).ToHashSet();
+        foreach (var item in GameData.Instance.storeItems.storeItems)
+        {
+            if (!item.IsDlc || !string.IsNullOrEmpty(item.overridesProductID) || !dlcIds.Add(item.productID)) continue;
+
+            var title = item.GetLocalizedTitle(LocalizationManager.Instance.Cast<ILocProvider>());
+            Settings["DLC"].Add(new PurchasePlayerDataSetting(string.IsNullOrEmpty(title) ? item.productID : title,
+                item.icon?.AssetGUID ?? "", item.productID, LootFrom.iap,
+                // The loot holds the contents of the DLC, for example prop packs and skins.
+                t => { if (t) item.GetLootSet()?.Apply(LootFrom.iap); }));
+        }
+        ModHelper.Log<EditPlayerData>($"Found {Settings["DLC"].Count} DLC store items");
+
         foreach (var item in GameData.Instance.trophyStoreItems.GetAllItems())
         {
             Settings["Trophy Store"].Add(new BoolPlayerDataSetting(item.GetLocalizedShortName()+" Enabled", item.icon.AssetGUID,
