@@ -739,7 +739,11 @@ public class EditPlayerDataMenu : ModGameMenu<ContentBrowser>
         GameMenu.nextPageBtn.SetOnClick(() => SetPage((_pageIdx + 1) % NumPages));
         GameMenu.previousPageBtn.interactable = GameMenu.nextPageBtn.interactable = true;
         
-        var verticalLayoutGroup = GameMenu.scrollRect.content.GetComponent<VerticalLayoutGroup>();
+        // The content uses a grid layout. The entries must be in one column.
+        var content = GameMenu.scrollRect.content.gameObject;
+        var gridLayoutGroup = content.GetComponent<GridLayoutGroup>();
+        if (gridLayoutGroup != null) UnityEngine.Object.DestroyImmediate(gridLayoutGroup);
+        var verticalLayoutGroup = content.GetComponent<VerticalLayoutGroup>() ?? content.AddComponent<VerticalLayoutGroup>();
         verticalLayoutGroup.SetPadding(50);
         verticalLayoutGroup.spacing = 50;
         verticalLayoutGroup.childControlWidth = true;
