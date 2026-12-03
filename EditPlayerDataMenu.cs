@@ -114,6 +114,9 @@ public class EditPlayerDataMenu : ModGameMenu<ContentBrowser>
             "DLC", new List<PlayerDataSetting>() // uses a loop to reduce hard-coded values
         },
         {
+            "Social Season", new List<PlayerDataSetting>() // uses a loop to reduce hard-coded values
+        },
+        {
             "Trophy Store", new List<PlayerDataSetting>() // uses a loop to reduce hard-coded values
         },
         {
@@ -327,6 +330,71 @@ public class EditPlayerDataMenu : ModGameMenu<ContentBrowser>
         ModHelper.Log<EditPlayerData>($"Found {Settings["DLC"].Count} DLC items in {storeItems.Count} store items");
     }
 
+    /**
+     * The social season badges and perks. The game data can load after the profile, so the menu calls this again.
+     */
+    private static void InitSocialSeasonSettings()
+    {
+        Settings["Social Season"].Clear();
+
+        foreach (var badge in GameData.Instance.socialSeasonBadges.badgeDatas)
+        {
+            var type = badge.badgeType;
+            var season = badge.seasonNumber;
+            var sprite = type switch
+            {
+                SocialSeasonBadgeType.SeasonChampion => VanillaSprites.SocialSeasonsChampionMedal,
+                SocialSeasonBadgeType.SeasonUltimate => VanillaSprites.EventSocialSeasonsIcon,
+                _ => VanillaSprites.ByName.TryGetValue($"SocialSeasons{type.ToString().Replace("Season", "")}Medal",
+                    out var guid) ? guid : VanillaSprites.EventSocialSeasonsIcon
+            };
+
+            // The game adds a badge with its own method, so the mod does not need the save format.
+            // A badge cannot be removed.
+            Settings["Social Season"].Add(new BoolPlayerDataSetting($"Season {season} {type.ToString().Replace("Season", "")} Badge",
+                sprite, false,
+                () => HasSocialSeasonBadge(type, season),
+                t => { if (t && !HasSocialSeasonBadge(type, season)) GetPlayer().AddSocialSeasonBadge(type, season, LootFrom.unknown); }
+            ).Unlockable(() => !HasSocialSeasonBadge(type, season),
+                () => GetPlayer().AddSocialSeasonBadge(type, season, LootFrom.unknown)));
+        }
+
+        foreach (var perk in GameData.Instance.perkData.perkDatas)
+        {
+            var id = perk.Key;
+            var model = perk.Value.model;
+            Settings["Social Season"].Add(new BoolPlayerDataSetting(
+                LocalizationManager.Instance.Format(model.title) + " Perk", model.icon?.AssetGUID ?? VanillaSprites.EventSocialSeasonsIcon, false,
+                () => GetPlayer().Data.profilePerkData?.unlockedPerks?.Contains(id) ?? false,
+                t =>
+                {
+                    var perks = GetPlayer().Data.profilePerkData?.unlockedPerks;
+                    if (perks == null) return;
+                    if (t) perks.Add(id);
+                    else perks.Remove(id);
+                }));
+        }
+    }
+
+    private static bool HasSocialSeasonBadge(SocialSeasonBadgeType type, int season)
+    {
+        var data = GetPlayer().Data;
+
+        // The tier badges are sequential. The game keeps the highest tier of each season.
+        if (type.IsSequentialBadge())
+        {
+            return data.socialSeasonBadgesSequential.TryGetValue(season, out var highest) &&
+                   Enum.TryParse<SocialSeasonBadgeType>(highest, out var highestType) && highestType >= type;
+        }
+
+        // The other badges are keys in badgesEarned that have the badge type and the season number.
+        foreach (var key in data.badgesEarned.Keys)
+        {
+            if (key.Contains(type.ToString()) && key.Contains(season.ToString())) return true;
+        }
+        return false;
+    }
+
     public static void InitSettings(ProfileModel data)
     {
         Settings["Trophy Store"].Clear();
@@ -343,6 +411,7 @@ public class EditPlayerDataMenu : ModGameMenu<ContentBrowser>
         Settings["Tower Stats"].Clear();
 
         InitDlcSettings();
+        InitSocialSeasonSettings();
 
         foreach (var item in GameData.Instance.trophyStoreItems.GetAllItems())
         {
@@ -777,6 +846,7 @@ public class EditPlayerDataMenu : ModGameMenu<ContentBrowser>
     {
         _isOpen = true;
         InitDlcSettings();
+        InitSocialSeasonSettings();
 
         if (GetPlayer().OnlineData == null)
         {
