@@ -17,6 +17,7 @@ using Il2CppAssets.Scripts.Data;
 using Il2CppAssets.Scripts.Data.Boss;
 using Il2CppAssets.Scripts.Data.Feats;
 using Il2CppAssets.Scripts.Data.Legends;
+using Il2CppAssets.Scripts.Data.Store;
 using Il2CppAssets.Scripts.Models;
 using Il2CppAssets.Scripts.Models.Artifacts;
 using Il2CppAssets.Scripts.Models.Profile;
@@ -302,7 +303,11 @@ public class EditPlayerDataMenu : ModGameMenu<ContentBrowser>
         var storeItems = GameData.Instance.storeItems.storeItems;
         foreach (var item in storeItems)
         {
-            if (!item.IsDlc || !string.IsNullOrEmpty(item.overridesProductID) || !dlcIds.Add(item.productID)) continue;
+            // IsDlc is true only for the Steam DLCs. The other packs are one-time items or prop packs.
+            // Consumables, for example monkey money, are not one-time items.
+            var isPack = item.IsDlc || item.isOneTimeConsumable || item.isPropPack;
+            if (!isPack || item.productType != ProductModelType.Standard || string.IsNullOrEmpty(item.loot) ||
+                !string.IsNullOrEmpty(item.overridesProductID) || !dlcIds.Add(item.productID)) continue;
 
             var title = item.GetLocalizedTitle(LocalizationManager.Instance.Cast<ILocProvider>());
             Settings["DLC"].Add(new PurchasePlayerDataSetting(string.IsNullOrEmpty(title) ? item.productID : title,
