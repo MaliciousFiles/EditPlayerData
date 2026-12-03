@@ -670,6 +670,20 @@ public class EditPlayerDataMenu : ModGameMenu<ContentBrowser>
             }
         }
 
+        // The Legends medals. The save has an entry for each medal that the player has. The mod changes only
+        // these entries, because the key format of a new entry is not known.
+        foreach (var key in data.legendsData.savedLegendMedals.Keys)
+        {
+            Settings["Online Modes"].Add(new NumberPlayerDataSetting($"{key} Legends Medals",
+                VanillaSprites.LegendRogueShop, 0,
+                () => GetPlayer().Data.legendsData.savedLegendMedals.TryGetValue(key, out var medal) ? medal.normalBadges.ValueInt : 0,
+                t => { if (GetPlayer().Data.legendsData.savedLegendMedals.TryGetValue(key, out var medal)) medal.normalBadges.Value = t; }));
+            Settings["Online Modes"].Add(new NumberPlayerDataSetting($"{key} Legends Completed Medals",
+                VanillaSprites.LegendFrontierShop, 0,
+                () => GetPlayer().Data.legendsData.savedLegendMedals.TryGetValue(key, out var medal) ? medal.completedBadge.ValueInt : 0,
+                t => { if (GetPlayer().Data.legendsData.savedLegendMedals.TryGetValue(key, out var medal)) medal.completedBadge.Value = t; }));
+        }
+
         foreach (var boss in Enum.GetValues<BossType>())
         {
             Settings["Online Modes"].Add(new NumberPlayerDataSetting($"{boss} Normal",
