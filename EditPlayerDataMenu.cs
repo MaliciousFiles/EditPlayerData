@@ -722,26 +722,77 @@ public class EditPlayerDataMenu : ModGameMenu<ContentBrowser>
         {
             Settings["Online Modes"].RemoveAll(s => s.Name.StartsWith("CT")); // contested territory doesn't work w/o OnlineData
         }
-        
         GameMenu.GetComponentFromChildrenByName<NK_TextMeshProUGUI>("Title").SetText("Player Data");
 
-        RemoveChild("TopBar");
-        RemoveChild("Tabs");
+        // v58 layout: hide the game's browser UI
+        RemoveChild("LibraryTab");            // ContentBrowserTab stays as the "Player Data" header
+        RemoveChild("FiltersBar");            // was "Tabs"
+        RemoveChild("SearchBar");             // we add our own search box
+        RemoveChild("AdvancedSearchPanel");
+        RemoveChild("FlavorDropdown");
+        RemoveChild("ButtonsGroup");
+        RemoveChild("AccoladeNexusBtnGroup");
+        RemoveChild("ToggleFilterModeBtn");
         RemoveChild("RefreshBtn");
+        RemoveChild("FoundNothingTxt");
+        RemoveChild("SearchingImg");
         GameMenu.requiresInternetObj.SetActive(false);
 
         GameMenu.previousPageBtn.SetOnClick(() => SetPage((_pageIdx - 1 + NumPages) % NumPages));
         GameMenu.nextPageBtn.SetOnClick(() => SetPage((_pageIdx + 1) % NumPages));
         GameMenu.previousPageBtn.interactable = GameMenu.nextPageBtn.interactable = true;
-        
-        var verticalLayoutGroup = GameMenu.scrollRect.content.GetComponent<VerticalLayoutGroup>();
-        verticalLayoutGroup.SetPadding(50);
-        verticalLayoutGroup.spacing = 50;
-        verticalLayoutGroup.childControlWidth = true;
-        verticalLayoutGroup.childControlHeight = true;
-        GameMenu.scrollRect.rectTransform.sizeDelta += new Vector2(0, 200);
-        GameMenu.scrollRect.rectTransform.localPosition += new Vector3(0, 100, 0);
-        
+
+        // v58: the ScrollRect has no content assigned, and the game's list is a grid.
+        // Hide the grid and give the ScrollRect our own vertical content object.
+        var scrollRect = GameMenu.scrollRect;
+        if (scrollRect == null)
+        {
+            var area = GameMenu.transform.Find("Container/CenterGroup/VerticalLayout/ScrollArea");
+            scrollRect = area != null ? area.GetComponent<ScrollRect>() : null;
+            GameMenu.scrollRect = scrollRect;
+        }
+        if (scrollRect == null)
+        {
+            MelonLoader.MelonLogger.Error("[EditPlayerData] Couldn't find ContentBrowser's ScrollRect in v58");
+            return false;
+        }
+
+        var viewport = scrollRect.transform.Find("Viewport").GetComponent<RectTransform>();
+        viewport.Find("GridLayoutGroup")?.gameObject.SetActive(false);
+
+        RectTransform content;
+        var existing = viewport.Find("EditPlayerDataContent");
+        if (existing != null)
+        {
+            content = existing.GetComponent<RectTransform>();
+        }
+        else
+        {
+            var go = new GameObject("EditPlayerDataContent");
+            content = go.AddComponent<RectTransform>();
+            content.SetParent(viewport, false);
+            content.anchorMin = new Vector2(0, 1);
+            content.anchorMax = new Vector2(1, 1);
+            content.pivot = new Vector2(0.5f, 1);
+            content.anchoredPosition = Vector2.zero;
+            content.sizeDelta = Vector2.zero;
+
+            var vlg = go.AddComponent<VerticalLayoutGroup>();
+            vlg.SetPadding(50);
+            vlg.spacing = 50;
+            vlg.childControlWidth = true;
+            vlg.childControlHeight = true;
+            vlg.childForceExpandHeight = false;
+
+            go.AddComponent<ContentSizeFitter>().verticalFit = ContentSizeFitter.FitMode.PreferredSize;
+        }
+
+        scrollRect.viewport = viewport;
+        scrollRect.content = content;
+
+        scrollRect.rectTransform.sizeDelta += new Vector2(0, 200);
+        scrollRect.rectTransform.localPosition += new Vector3(0, 100, 0);
+
         _topArea = GameMenu.GetComponentFromChildrenByName<RectTransform>("Container").gameObject
             .AddModHelperPanel(new Info("TopArea")
             {
@@ -910,9 +961,15 @@ public class EditPlayerDataMenu : ModGameMenu<ContentBrowser>
 
     private void RemoveChild(string name)
     {
-        GameMenu.GetComponentFromChildrenByName<RectTransform>(name).gameObject.active = false;
+        var child = GameMenu.GetComponentFromChildrenByName<RectTransform>(name);
+        if (child == null)
+        {
+            MelonLoader.MelonLogger.Warning($"[EditPlayerData] ContentBrowser has no child '{name}' (changed in v58?)");
+            return;
+        }
+        child.gameObject.SetActive(false);
     }
-    
+
     [HarmonyPatch(typeof(TMP_InputField), nameof(TMP_InputField.KeyPressed))]
     // ReSharper disable once InconsistentNaming
     internal class TMP_InputField_KeyPressed
