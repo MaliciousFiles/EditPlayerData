@@ -714,33 +714,61 @@ public class EditPlayerDataMenu : ModGameMenu<ContentBrowser>
         return Game.Player;
     }
 
+    private ScrollRect Scroll
+    {
+        get
+        {
+            var sr = GameMenu.scrollRect;
+            return sr != null ? sr : GameMenu.GetComponentInChildren<ScrollRect>(true);
+        }
+    }
+
+    private static void DumpHierarchy(Transform t, int depth, ref int count)
+    {
+        if (depth > 4 || count > 120) return;
+        count++;
+        ModHelper.Warning<EditPlayerData>($"[UI] {new string(' ', depth * 2)}{t.name}");
+        for (var i = 0; i < t.childCount; i++) DumpHierarchy(t.GetChild(i), depth + 1, ref count);
+    }
+
     public override bool OnMenuOpened(Object data)
     {
         _isOpen = true;
+
+        var dumped = 0;
+        DumpHierarchy(GameMenu.transform, 0, ref dumped);
+        if (Scroll == null || Scroll.content == null)
+        {
+            ModHelper.Error<EditPlayerData>("ScrollRect/content not found in this game version; menu cannot be built");
+            return true;
+        }
 
         if (GetPlayer().OnlineData == null)
         {
             Settings["Online Modes"].RemoveAll(s => s.Name.StartsWith("CT")); // contested territory doesn't work w/o OnlineData
         }
         
-        GameMenu.GetComponentFromChildrenByName<NK_TextMeshProUGUI>("Title").SetText("Player Data");
+        GameMenu.GetComponentFromChildrenByName<NK_TextMeshProUGUI>("Title")?.SetText("Player Data");
 
         RemoveChild("TopBar");
         RemoveChild("Tabs");
         RemoveChild("RefreshBtn");
         if (GameMenu.requiresInternetObj != null) GameMenu.requiresInternetObj.SetActive(false);
 
-        GameMenu.previousPageBtn.SetOnClick(() => SetPage((_pageIdx - 1 + NumPages) % NumPages));
-        GameMenu.nextPageBtn.SetOnClick(() => SetPage((_pageIdx + 1) % NumPages));
-        GameMenu.previousPageBtn.interactable = GameMenu.nextPageBtn.interactable = true;
+        if (GameMenu.previousPageBtn != null && GameMenu.nextPageBtn != null)
+        {
+            GameMenu.previousPageBtn.SetOnClick(() => SetPage((_pageIdx - 1 + NumPages) % NumPages));
+            GameMenu.nextPageBtn.SetOnClick(() => SetPage((_pageIdx + 1) % NumPages));
+            GameMenu.previousPageBtn.interactable = GameMenu.nextPageBtn.interactable = true;
+        }
         
-        var verticalLayoutGroup = GameMenu.scrollRect.content.GetComponent<VerticalLayoutGroup>();
+        var verticalLayoutGroup = Scroll.content.GetComponent<VerticalLayoutGroup>();
         verticalLayoutGroup.SetPadding(50);
         verticalLayoutGroup.spacing = 50;
         verticalLayoutGroup.childControlWidth = true;
         verticalLayoutGroup.childControlHeight = true;
-        GameMenu.scrollRect.rectTransform.sizeDelta += new Vector2(0, 200);
-        GameMenu.scrollRect.rectTransform.localPosition += new Vector3(0, 100, 0);
+        Scroll.rectTransform.sizeDelta += new Vector2(0, 200);
+        Scroll.rectTransform.localPosition += new Vector3(0, 100, 0);
         
         _topArea = GameMenu.GetComponentFromChildrenByName<RectTransform>("Container").gameObject
             .AddModHelperPanel(new Info("TopArea")
@@ -824,7 +852,7 @@ public class EditPlayerDataMenu : ModGameMenu<ContentBrowser>
         _topArea.AddPanel(new Info("Special Button Filler", 550, 200));
 
         // for no discernible reason, this defaults to 300
-        GameMenu.scrollRect.scrollSensitivity = 50;
+        Scroll.scrollSensitivity = 50;
         _searchInput.text = _searchValue = "";
         
         return false;
@@ -840,13 +868,13 @@ public class EditPlayerDataMenu : ModGameMenu<ContentBrowser>
 
     private void GenerateEntries()
     {
-        GameMenu.scrollRect.content.GetComponentInChildren<HorizontalOrVerticalLayoutGroup>().spacing = 125;
+        Scroll.content.GetComponentInChildren<HorizontalOrVerticalLayoutGroup>().spacing = 125;
         
         for (var i = 0; i < EntriesPerPage; i++)
         {
             _entries[i] = PlayerDataSettingDisplay.Generate($"Setting {i}");
             _entries[i].SetActive(false);
-            _entries[i].AddTo(GameMenu.scrollRect.content);
+            _entries[i].AddTo(Scroll.content);
         }
     }
 
@@ -892,7 +920,7 @@ public class EditPlayerDataMenu : ModGameMenu<ContentBrowser>
 
     private void SetPage(int page, bool updateEntries=true)
     {
-        if (_pageIdx != page) GameMenu.scrollRect.verticalNormalizedPosition = 1f;
+        if (_pageIdx != page) Scroll.verticalNormalizedPosition = 1f;
         _pageIdx = Mathf.Clamp(page, 0, NumPages-1);
 
         GameMenu.totalPages = NumPages;
