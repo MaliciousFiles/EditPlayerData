@@ -18,6 +18,7 @@ jobs:
       - name: Build
         shell: bash
         run: |
+          cp btd6.targets ../btd6.targets
           dotnet build EditPlayerData.csproj -c Release "-p:BloonsTD6=$GITHUB_WORKSPACE/btd6" "-p:Il2CppAssemblies=$GITHUB_WORKSPACE/DLLs" > build.log 2>&1 || FAIL=1
           grep -E "error " build.log | sort -u | head -12 | cut -c1-230 | while read -r l; do echo "::error::$l"; done
           ls btd6/MelonLoader/net6 | tr '\n' ' ' | cut -c1-600 | while read -r l; do echo "::warning::net6: $l"; done
