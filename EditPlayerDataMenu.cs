@@ -728,7 +728,7 @@ public class EditPlayerDataMenu : ModGameMenu<ContentBrowser>
         RemoveChild("TopBar");
         RemoveChild("Tabs");
         RemoveChild("RefreshBtn");
-        GameMenu.requiresInternetObj.SetActive(false);
+        if (GameMenu.requiresInternetObj != null) GameMenu.requiresInternetObj.SetActive(false);
 
         GameMenu.previousPageBtn.SetOnClick(() => SetPage((_pageIdx - 1 + NumPages) % NumPages));
         GameMenu.nextPageBtn.SetOnClick(() => SetPage((_pageIdx + 1) % NumPages));
@@ -910,7 +910,13 @@ public class EditPlayerDataMenu : ModGameMenu<ContentBrowser>
 
     private void RemoveChild(string name)
     {
-        GameMenu.GetComponentFromChildrenByName<RectTransform>(name).gameObject.active = false;
+        var child = GameMenu.GetComponentFromChildrenByName<RectTransform>(name);
+        if (child == null)
+        {
+            ModHelper.Warning<EditPlayerData>($"Could not find menu child '{name}' (UI changed in newer game version)");
+            return;
+        }
+        child.gameObject.SetActive(false);
     }
     
     [HarmonyPatch(typeof(TMP_InputField), nameof(TMP_InputField.KeyPressed))]
