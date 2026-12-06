@@ -222,7 +222,6 @@ public class EditPlayerData : BloonsTD6Mod
             Game.Player.IsPendingSync = true;
             Game.Player.IsPendingSave = true;
         });
-        Try("PendingSaveAndSync", () => Game.Player.IsPendingSaveAndSync = true);
         Try("FlushSaveAndSync", () => Game.instance.playerService.FlushSaveAndSync());
         Try("SaveAndSync", () => Game.Player.SaveAndSync());
     }
