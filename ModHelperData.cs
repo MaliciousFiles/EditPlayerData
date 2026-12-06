@@ -7,7 +7,7 @@ public static class ModHelperData
     public const string Description = "Allows you to edit various player data, including but not limited to unlocking double cash, unlocking all maps, and editing monkey money, monkey knowledge, and trophies.\n\n";
     public const string WorksOnVersion = "57";
 
-    public const string RepoOwner = "MaliciousFiles";
+    public const string RepoOwner = "Fluffytigerclaw";
     public const string RepoName = "EditPlayerData";
     public const string Branch = "master";
 }
