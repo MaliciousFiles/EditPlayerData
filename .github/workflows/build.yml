@@ -1,5 +1,7 @@
 name: Build
 on: [push, workflow_dispatch]
+permissions:
+  contents: write
 jobs:
   build:
     runs-on: windows-latest
@@ -31,3 +33,10 @@ jobs:
           path: |
             bin/**/EditPlayerData.dll
             btd6/Mods/EditPlayerData.dll
+      - name: Publish release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete latest-build --yes --cleanup-tag || true
+          gh release create latest-build btd6/Mods/EditPlayerData.dll --title "EditPlayerData (built for BTD6 v58 target)" --notes "Built against bundled v57 assemblies; untested on v58."
