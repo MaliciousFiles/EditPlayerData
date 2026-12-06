@@ -715,6 +715,8 @@ public class EditPlayerDataMenu : ModGameMenu<ContentBrowser>
     }
 
     private ScrollRect? _scroll;
+    private Button? _prevBtn, _nextBtn;
+    private Transform? _pagination;
     private ScrollRect Scroll => _scroll!;
 
     public override bool OnMenuOpened(Object data)
@@ -746,7 +748,10 @@ public class EditPlayerDataMenu : ModGameMenu<ContentBrowser>
             prevBtn.SetOnClick(() => SetPage((_pageIdx - 1 + NumPages) % NumPages));
             nextBtn.SetOnClick(() => SetPage((_pageIdx + 1) % NumPages));
             prevBtn.interactable = nextBtn.interactable = true;
+            _prevBtn = prevBtn;
+            _nextBtn = nextBtn;
         }
+        _pagination = GameMenu.GetComponentFromChildrenByName<RectTransform>("Pagination")?.transform;
 
         var container = GameMenu.GetComponentFromChildrenByName<RectTransform>("Container");
         var holder = container.gameObject.AddModHelperPanel(new Info("ScrollHolder")
@@ -755,6 +760,7 @@ public class EditPlayerDataMenu : ModGameMenu<ContentBrowser>
         });
         holder.RectTransform.offsetMin = new Vector2(60, 170);
         holder.RectTransform.offsetMax = new Vector2(-60, -430);
+        _pagination?.SetAsLastSibling(); // keep the page arrows above our scroll area
         var scrollPanel = holder.AddScrollPanel(new Info("Content", InfoPreset.FillParent),
             RectTransform.Axis.Vertical, null, 50);
         _scroll = scrollPanel.ScrollRect;
@@ -930,6 +936,10 @@ public class EditPlayerDataMenu : ModGameMenu<ContentBrowser>
         {
             // pagination internals changed in newer versions
         }
+        // the game's own pagination logic hides/disables the arrows; keep them always visible
+        if (_pagination != null) _pagination.gameObject.SetActive(true);
+        if (_prevBtn != null) { _prevBtn.gameObject.SetActive(true); _prevBtn.interactable = true; }
+        if (_nextBtn != null) { _nextBtn.gameObject.SetActive(true); _nextBtn.interactable = true; }
         GameMenu.GetComponentFromChildrenByName<NK_TextMeshProUGUI>("PageTxt")?.SetText($"Page {_pageIdx + 1} of {NumPages}");
 
         // GameMenu.previousPageBtn.interactable = _pageIdx > 0;
