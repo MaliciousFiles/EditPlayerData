@@ -200,14 +200,36 @@ public class EditPlayerData : BloonsTD6Mod
         }
     }
 
+    private static void Try(string step, Action action)
+    {
+        try
+        {
+            action();
+        }
+        catch (Exception e)
+        {
+            ModHelper.Warning<EditPlayerData>($"Save step '{step}' failed: {e.Message}");
+        }
+    }
+
     public static void SaveProfile()
     {
-        // Game.Player.IsPendingSave = true;
-        // Game.instance.playerService.FlushSaveAndSync().GetAwaiter().GetResult();
-        Game.instance.playerService.MarkDirty();
-        Game.Player.IsPendingSync = true;
-        Game.Player.IsPendingSave = true;
-        Game.instance.playerService.FlushSaveAndSync();
-        Game.Player.SaveAndSync();
+        if (Game.instance == null || Game.Player == null) return;
+
+        Try("MarkDirty", () => Game.instance.playerService.MarkDirty());
+        Try("PendingFlags", () =>
+        {
+            Game.Player.IsPendingSync = true;
+            Game.Player.IsPendingSave = true;
+        });
+        Try("PendingSaveAndSync", () => Game.Player.IsPendingSaveAndSync = true);
+        Try("FlushSaveAndSync", () => Game.instance.playerService.FlushSaveAndSync());
+        Try("SaveAndSync", () => Game.Player.SaveAndSync());
+    }
+
+    public override void OnApplicationQuit()
+    {
+        // make sure edits made this session are written before the game closes
+        SaveProfile();
     }
 }
