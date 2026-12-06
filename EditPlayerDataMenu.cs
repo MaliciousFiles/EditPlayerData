@@ -805,7 +805,11 @@ public class EditPlayerDataMenu : ModGameMenu<ContentBrowser>
         
         _topArea.AddButton(new Info("UnlockAll", 550, 200), VanillaSprites.GreenBtnLong, new Action(() =>
         {
-            ActiveSettings.ForEach(s=>s.Unlock());
+            ActiveSettings.ForEach(s =>
+            {
+                s.Unlock();
+                if (s is MonkeyKnowledgePlayerDataSetting) MonkeyKnowledgePlayerDataSetting.UnlockAllKnowledge();
+            });
             UpdateVisibleEntries();
         })).AddText(new Info("UnlockAllText", 550, 200), "Unlock All", 60);
         _topArea.AddButton(new Info("SetAll", 550, 200), VanillaSprites.GreenBtnLong, new Action(() =>

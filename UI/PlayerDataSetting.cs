@@ -1022,6 +1022,21 @@ public class MonkeyKnowledgePlayerDataSetting : KonFuzePlayerDataSetting
 {
     public MonkeyKnowledgePlayerDataSetting(string name, string icon, int def, Func<KonFuze> supplier) : base(name, icon, def, supplier) { }
     
+    public static void UnlockAllKnowledge()
+    {
+        var acquired = Game.Player.Data.acquiredKnowledge;
+        var all = Game.instance.model.allKnowledge;
+        var before = acquired.Count;
+
+        foreach (var knowledge in all)
+        {
+            if (!acquired.Contains(knowledge.name)) acquired.Add(knowledge.name);
+        }
+
+        ModHelper.Msg<EditPlayerData>($"Monkey Knowledge: model has {all.Count} entries, acquired {before} -> {acquired.Count}");
+        EditPlayerData.SaveProfile();
+    }
+
     protected override ModHelperComponent GetValue()
     {
         if (Game.instance.model.allKnowledge.All(knowledge =>
@@ -1037,11 +1052,7 @@ public class MonkeyKnowledgePlayerDataSetting : KonFuzePlayerDataSetting
             .AddButton(new Info("AddAll", 290, 140), VanillaSprites.GreenBtnLong, 
                 new Action(() =>
                 {
-                    foreach (var knowledge in Game.instance.model.allKnowledge)
-                    {
-                        Game.Player.Data.acquiredKnowledge.Add(knowledge.name);
-                    }
-
+                    UnlockAllKnowledge();
                     ReloadVisuals?.Invoke();
                 }))
             .AddText(new Info("Text", 300, 100), "Unlock All", 45);
