@@ -730,8 +730,6 @@ public class EditPlayerDataMenu : ModGameMenu<ContentBrowser>
         
         GameMenu.GetComponentFromChildrenByName<NK_TextMeshProUGUI>("Title")?.SetText("Player Data");
 
-        RemoveChild("TopBar");
-        RemoveChild("Tabs");
         RemoveChild("RefreshBtn");
         if (GameMenu.requiresInternetObj != null) GameMenu.requiresInternetObj.SetActive(false);
 
@@ -754,6 +752,19 @@ public class EditPlayerDataMenu : ModGameMenu<ContentBrowser>
         _pagination = GameMenu.GetComponentFromChildrenByName<RectTransform>("Pagination")?.transform;
 
         var container = GameMenu.GetComponentFromChildrenByName<RectTransform>("Container");
+        if (container == null)
+        {
+            ModHelper.Error<EditPlayerData>("Could not find the 'Container' object; the Player Data menu can't be built");
+            return true;
+        }
+
+        // if this menu object is reused, don't stack a second copy of our UI on top of the first
+        foreach (var leftover in new[] { "ScrollHolder", "TopArea" })
+        {
+            var old = container.Find(leftover);
+            if (old != null) Object.Destroy(old.gameObject);
+        }
+
         var holder = container.gameObject.AddModHelperPanel(new Info("ScrollHolder")
         {
             AnchorMin = new Vector2(0, 0), AnchorMax = new Vector2(1, 1), Pivot = new Vector2(0.5f, 0.5f)
@@ -876,7 +887,8 @@ public class EditPlayerDataMenu : ModGameMenu<ContentBrowser>
 
     private void GenerateEntries()
     {
-        Scroll.content.GetComponentInChildren<HorizontalOrVerticalLayoutGroup>().spacing = 125;
+        var layoutGroup = Scroll.content.GetComponentInChildren<HorizontalOrVerticalLayoutGroup>();
+        if (layoutGroup != null) layoutGroup.spacing = 125;
         
         for (var i = 0; i < EntriesPerPage; i++)
         {
@@ -929,7 +941,7 @@ public class EditPlayerDataMenu : ModGameMenu<ContentBrowser>
     private void SetPage(int page, bool updateEntries=true)
     {
         if (_pageIdx != page) Scroll.verticalNormalizedPosition = 1f;
-        _pageIdx = Mathf.Clamp(page, 0, NumPages-1);
+        _pageIdx = Mathf.Clamp(page, 0, Mathf.Max(0, NumPages - 1));
 
         try
         {
