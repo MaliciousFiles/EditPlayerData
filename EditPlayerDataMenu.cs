@@ -1,6 +1,7 @@
 ﻿using System;
 using System.Collections;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Reflection;
@@ -867,6 +868,35 @@ public class EditPlayerDataMenu : ModGameMenu<ContentBrowser>
         return Game.Player;
     }
 
+    private const long MinTime = 60 * 30; // min 30 mins between tips popups
+    private static long Now => DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+    private static long _nextPurchasePopup;
+
+    private static void OpenURL(string url) => Process.Start(new ProcessStartInfo { FileName = url, UseShellExecute = true });
+    public enum TipsContext { Button, Purchase, Title }
+    public static void TipsPopup(TipsContext ctx)
+    {
+        if (ctx != TipsContext.Button)
+        {
+            if (Now < _nextPurchasePopup) return;
+            _nextPurchasePopup = Now + MinTime;
+        }
+        
+        PopupScreen.instance.SafelyQueue(screen =>
+        {
+            screen.ShowPopup(PopupScreen.Placement.inGameCenter, "Tips",
+                ctx switch {
+                    TipsContext.Purchase => "You just saved money!\n\nIf that means you can spare even $5, you can help fund the hundreds of hours I (a college kid) have put in to keep this passion project going.\n\nEither way, happy popping :)",
+                    TipsContext.Button => "Heya! I'm a college kid working hard to keep this going in my spare time... for free! If that means even $5 to you, you can help keep it going.",
+                    TipsContext.Title => "Heya! Looks like a new version of EditPlayerData just dropped. I work on this mod as a college kid in my spare time... for free! If that means even $5 to you, you can help keep it going.",
+                    _ => throw new ArgumentOutOfRangeException(nameof(ctx), ctx, null)
+                },
+                new Action(() => { OpenURL("https://ko-fi.com/Q8Y72C1GST"); }), "I will!",
+                null, "Nah :(",
+                Popup.TransitionAnim.Scale, PopupScreen.BackGround.GreyNonDismissable);
+        });
+    }
+
     public override bool OnMenuOpened(Object data)
     {
         GetPlayer().Data.perksToggledOn = true;
@@ -1000,6 +1030,8 @@ public class EditPlayerDataMenu : ModGameMenu<ContentBrowser>
                 SetPage(0);
             }), VanillaSprites.BlueInsertPanelRound, 52f);
         _topArea.AddPanel(new Info("Special Button Filler", 550, 200));
+        _topArea.AddButton(new Info("Tips", 550, 200), VanillaSprites.PurpleBtnLong, new Action(() => TipsPopup(TipsContext.Button)))
+            .AddText(new Info("TipsText", 550, 200), "Tips!", 60);
 
         // for no discernible reason, this defaults to 300
         GameMenu.scrollRect.scrollSensitivity = 50;

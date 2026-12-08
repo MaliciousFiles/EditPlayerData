@@ -33,10 +33,27 @@ public class EditPlayerData : BloonsTD6Mod
 
     public override void OnApplicationStart()
     {
-        var modHelperData = Path.Join(MelonEnvironment.GameRootDirectory, "Btd6ModHelper", "Data", $"{ModHelperData.Name}.json");
-        if (File.Exists(modHelperData)) File.Delete(modHelperData);
-        Directory.CreateDirectory("EditPlayerData");
+        Directory.CreateDirectory(Path.Join("EditPlayerData", "last_version"));
         ModHelper.Log<EditPlayerData>($"EditPlayerData v{ModHelperData.Version} loaded!");
+    }
+
+    public override void OnMainMenu()
+    {
+        var path = Path.Join("EditPlayerData", "last_version", "data");
+        try
+        {
+            var lastVersion = File.Exists(path) ? File.ReadAllText(path) : "";
+            File.WriteAllText(path, ModHelperData.Version);
+            if (lastVersion == "" || SemVersion.Parse(lastVersion) < SemVersion.Parse(ModHelperData.Version))
+            {
+                EditPlayerDataMenu.TipsPopup(EditPlayerDataMenu.TipsContext.Title);
+            }
+        }
+        catch (Exception e)
+        {
+            File.Delete(path); // in case it's an issue with the semver parsing, just clear it out
+            ModHelper.Error<EditPlayerData>(e);
+        }
     }
 
     public override void OnProfileLoaded(ProfileModel result)

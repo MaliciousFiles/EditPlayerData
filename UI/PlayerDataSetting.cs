@@ -1,7 +1,6 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.Linq;
-using System.Reflection;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using BTD_Mod_Helper;
@@ -34,6 +33,7 @@ using Il2CppInterop.Runtime;
 using Il2CppInterop.Runtime.InteropTypes.Arrays;
 using Il2CppNinjaKiwi.Common;
 using Il2CppNinjaKiwi.Localization;
+using Il2CppSystem.Reflection;
 using Il2CppTMPro;
 using UnityEngine;
 using UnityEngine.InputSystem;
@@ -41,6 +41,7 @@ using UnityEngine.UI;
 using Action = System.Action;
 using InstaTowerModel = Il2CppAssets.Scripts.Models.Profile.InstaTowerModel;
 using Math = System.Math;
+using PropertyInfo = System.Reflection.PropertyInfo;
 
 namespace EditPlayerData.UI;
 
@@ -360,33 +361,25 @@ public class PurchasePlayerDataSetting : BoolPlayerDataSetting
         method.Invoke(purchase,
             method.GetParameters().Length == 1 ? new object[] { id } : new object[] { id, from });
     }
-    
-    public PurchasePlayerDataSetting(string name, string icon, string id, LootFrom from) : base(
-        name, icon, false,
-        () => Game.Player.Data.purchase.HasMadeOneTimePurchase(id),
-        t =>
-        {
-            if (t) AddOneTimePurchaseItem(id, from);
-            else
-            {
-                Game.Player.Data.purchase.RemoveOneTimePurchaseItem(new Il2CppStringArray(new[] {id}));
-            }
-        })
-    {
-        _id = id;
-    }
 
-    public PurchasePlayerDataSetting(string name, string icon, string id, LootFrom from, Action<bool> setter) : base(
+    public PurchasePlayerDataSetting(string name, string icon, string id, LootFrom from) : this(name, icon, id, from, null) { }
+
+    public PurchasePlayerDataSetting(string name, string icon, string id, LootFrom from, Action<bool>? setter) : base(
         name, icon, false,
         () => Game.Player.Data.purchase.HasMadeOneTimePurchase(id),
         t =>
         {
-            if (t) AddOneTimePurchaseItem(id, from);
+            if (t)
+            {
+                if (!Game.Player.Data.purchase.HasMadeOneTimePurchase(id)) EditPlayerDataMenu.TipsPopup(EditPlayerDataMenu.TipsContext.Purchase);
+                AddOneTimePurchaseItem(id, from);
+                
+            }
             else
             {
                 Game.Player.Data.purchase.RemoveOneTimePurchaseItem(new Il2CppStringArray(new[] {id}));
             }
-            setter(t);
+            setter?.Invoke(t);
         })
     {
         _id = id;

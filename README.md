@@ -1,5 +1,5 @@
 [![ko-fi](https://ko-fi.com/img/githubbutton_sm.svg)](https://ko-fi.com/Q8Y72C1GST)
-<p>I do this all for free as a college student, and have spent over a hundred hours on it... if I've helped you even a little, tips are hugely appreciated!</p>
+<p>I do this all for free as a college student, and have spent <b>over one hundred hours</b> on it... if I've helped you even a little, tips are hugely appreciated!</p>
 <h1 align="center"><b>Please support NK whenever possible. Use this mod only if absolutely necessary. They are incredible devs and gift us with great games <3</b></h1>
 
 <h1 align="center">There is now a <a href="https://discord.gg/qp6jtKCSZp">Discord</a>!</h1>
