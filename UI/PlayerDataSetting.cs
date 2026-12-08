@@ -1,7 +1,9 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Reflection;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using BTD_Mod_Helper;
 using BTD_Mod_Helper.Api;
 using BTD_Mod_Helper.Api.Components;
@@ -11,16 +13,21 @@ using EditPlayerData.Utils;
 using HarmonyLib;
 using Il2Cpp;
 using Il2CppAssets.Scripts.Data;
+using Il2CppAssets.Scripts.Data.Feats;
+using Il2CppAssets.Scripts.Data.Legends;
 using Il2CppAssets.Scripts.Data.MapSets;
+using Il2CppAssets.Scripts.Data.Skins;
 using Il2CppAssets.Scripts.Data.Store;
 using Il2CppAssets.Scripts.Models.Artifacts;
 using Il2CppAssets.Scripts.Models.Powers;
 using Il2CppAssets.Scripts.Models.Profile;
 using Il2CppAssets.Scripts.Models.Store;
+using Il2CppAssets.Scripts.Models.Store.Loot;
 using Il2CppAssets.Scripts.Models.Towers.Upgrades;
 using Il2CppAssets.Scripts.Models.TowerSets;
 using Il2CppAssets.Scripts.Unity;
 using Il2CppAssets.Scripts.Unity.Player;
+using Il2CppAssets.Scripts.Unity.UI_New.ChallengeEditor;
 using Il2CppAssets.Scripts.Unity.UI_New.Popups;
 using Il2CppAssets.Scripts.Utils;
 using Il2CppInterop.Runtime;
@@ -44,8 +51,8 @@ public abstract class PlayerDataSetting
 
     public Action? ReloadVisuals
     {
-        set;
         protected get;
+        set;
     }
     
     private bool _unlockable;
@@ -197,9 +204,9 @@ public class NumberPlayerDataSetting : TypedPlayerDataSetting<int>
 
     private static bool _isShown;
 
-    public static void ShowPopup(PopupScreen screen, int def, Action<int> callback)
+    public static void ShowPopup(PopupScreen screen, int def, Action<int> callback, string title="Edit Value")
     {
-        screen.ShowSetValuePopup("Edit Value", "The new value to set.", new Action<int>(callback), def);
+        screen.ShowSetValuePopup(title, "The new value to set.", new Action<int>(callback), def);
         _isShown = true;
     }
     
@@ -240,8 +247,32 @@ public class KonFuzePlayerDataSetting : NumberPlayerDataSetting
 {
     public KonFuzePlayerDataSetting(string name, string icon, int def, Func<KonFuze> supplier)
         : base(name, icon, def, () => supplier().ValueInt, t => supplier().Value = t) {}
-
 }
+
+public class ReflectedKonFuzePlayerDataSetting : NumberPlayerDataSetting
+{
+    private readonly string _id;
+
+    public ReflectedKonFuzePlayerDataSetting(string id, string name, string icon,
+        params (Func<object?> Owner, PropertyInfo Prop)[] targets)
+        : base(name, icon, 0,
+            () => targets[0].Owner() is { } o ? (targets[0].Prop.GetValue(o) as KonFuze)?.ValueInt ?? 0 : 0,
+            t =>
+            {
+                foreach (var (owner, prop) in targets)
+                {
+                    if (owner() is not { } o) continue;
+                    if (prop.GetValue(o) is KonFuze konFuze) konFuze.Value = t;
+                    else prop.SetValue(o, new KonFuze_NoShuffle(t));
+                }
+            })
+    {
+        _id = id;
+    }
+
+    public override string GetId() => _id;
+}
+
 
 public class BoolPlayerDataSetting : TypedPlayerDataSetting<bool>
 {
@@ -828,7 +859,7 @@ public class RankPlayerDataSetting : PlayerDataSetting
 
     protected override void ShowEditValuePopup(PopupScreen screen)
     {
-        screen.ShowSetValuePopup("Edit Value", "The new value to set.\nRanks above 155 will be converted to veteran ranks.",
+        screen.ShowSetValuePopup("Edit Value", "The new value to set.\nRanks above 170 will be converted to veteran ranks.",
             new Action<int>(n =>
             {
                 _getPlayer().Data.seenVeteranRankInfo = true;
@@ -895,8 +926,147 @@ public class RankPlayerDataSetting : PlayerDataSetting
     }
 }
 
+public class HeroPlayerDataSetting : BoolPlayerDataSetting
+{
+    private Il2CppSystem.Collections.Generic.Dictionary<string, KonFuze> Dict =>
+        Game.Player.Data.analyticsKonFuze.basicStats.heroesPlacedByName;
+
+    private KonFuze? Get() => Dict.TryGetValue(_hero.name, out var stats) ? stats : null;
+
+    private KonFuze GetOrCreate()
+    {
+        var stats = Get();
+        if (stats != null) return stats;
+        
+        return Dict[_hero.name] = new KonFuze_NoShuffle();
+    }
+    
+    private readonly SkinData _hero;
+    
+    public HeroPlayerDataSetting(SkinData hero) : base(LocalizationManager.Instance.Format(hero.name), hero.icon.AssetGUID,
+        false, () => Game.Player.Data.unlockedHeroes.Contains(hero.name),
+        val =>
+        {
+            if (val) Game.Player.Data.unlockedHeroes.Add(hero.name);
+            else Game.Player.Data.unlockedHeroes.Remove(hero.name);
+        })
+    {
+        _hero = hero;
+    }
+
+    protected override ModHelperComponent GetValue()
+    {
+        var panel = ModHelperPanel.Create(new Info("Value", InfoPreset.FillParent),
+            null, RectTransform.Axis.Horizontal, 100);
+        panel.LayoutGroup.childAlignment = TextAnchor.MiddleRight;
+
+        panel.AddButton(new Info("OpenStats", 335, 160), VanillaSprites.GreenBtnLong,
+            new Action(() => PopupScreen.instance.SafelyQueue(screen =>
+                {
+                    NumberPlayerDataSetting.ShowPopup(screen, Get()?.ValueInt ?? 0, t =>
+                    {
+                        GetOrCreate().Value = t;
+                    }, "Times Placed");
+                })
+            )).AddText(new Info("Text", 300, 100), "Edit Stats", 40);
+        
+        var text = base.GetValue();
+        text.SetInfo(new Info("ValueText", 320));
+        panel.Add(text);
+
+        return panel;
+    }
+    
+    protected override void SerializeSelf(Utf8JsonWriter writer)
+    {
+        writer.WriteStartObject();
+        writer.WriteBoolean("enabled", Getter());
+
+        var stat = Get();
+        if (stat != null) writer.WriteNumber("timesPlaced", stat.ValueLong);
+        
+        writer.WriteEndObject();
+    }
+
+    protected override void DeserializeSelf(ref Utf8JsonReader reader)
+    {
+        while (reader.Read())
+        {
+            if (reader.TokenType == JsonTokenType.EndObject) return;
+
+            switch (reader.GetString())
+            {
+                case "enabled":
+                {
+                    reader.Read();
+                    Setter(reader.GetBoolean());
+                    break;
+                }
+                case "timesPlaced":
+                {
+                    reader.Read();
+                    GetOrCreate().Value = reader.GetInt64();
+                    break;
+                }
+            }
+        }
+    }
+
+    public override void ResetToDefault()
+    {
+        Dict.Remove(_hero.name);
+        base.ResetToDefault();
+    }
+}
+
 public class TowerPlayerDataSetting : NumberPlayerDataSetting
 {
+    private static readonly PropertyInfo[] StatProperties = typeof(NamedMonkeyStats)
+        .GetProperties().Where(p => p.PropertyType == typeof(KonFuze) && p.CanWrite).ToArray();
+
+    private const string PLACED_NAME = "timesPlaced";
+    
+    private Il2CppSystem.Collections.Generic.Dictionary<string, NamedMonkeyStats> Dict =>
+        _getPlayer().Data.analyticsKonFuze.basicStats.towerSpecificStats;
+    private Il2CppSystem.Collections.Generic.Dictionary<string, KonFuze> PlacedDict =>
+        _getPlayer().Data.analyticsKonFuze.basicStats.towersPlacedByBaseName;
+    
+    private NamedMonkeyStats? Get() => Dict.TryGetValue(_tower.towerId, out var stats) ? stats : null;
+
+    private NamedMonkeyStats GetOrCreate()
+    {
+        var stats = Get();
+        if (stats != null) return stats;
+        
+        stats = new NamedMonkeyStats(_tower.towerId) { baseTower = _tower.towerId };
+        Dict[_tower.towerId] = stats;
+        return stats;
+    }
+    
+    private long GetProp(NamedMonkeyStats? stats, PropertyInfo prop) 
+    {
+        if (prop.Name == PLACED_NAME)
+        {
+            return PlacedDict.TryGetValue(_tower.towerId, out var konfuze) ? konfuze.ValueLong : 0;
+        }
+
+        return ((KonFuze?)prop.GetValue(stats))?.ValueLong ?? 0;
+
+    }
+
+    private void SetProp(NamedMonkeyStats stats, PropertyInfo prop, long value)
+    {
+        if (prop.Name == PLACED_NAME)
+        {
+            var dict = PlacedDict;
+            if (!dict.TryGetValue(_tower.towerId, out var konfuze)) konfuze = dict[_tower.towerId] = new KonFuze_NoShuffle();
+            konfuze.Value = value;
+        }
+        
+        if (prop.GetValue(stats) is KonFuze konFuze) konFuze.Value = value;
+        else prop.SetValue(stats, new KonFuze_NoShuffle(value));
+    }
+    
     private readonly TowerDetailsModel _tower;
     private readonly Func<Btd6Player> _getPlayer;
 
@@ -957,6 +1127,93 @@ public class TowerPlayerDataSetting : NumberPlayerDataSetting
             panel.AddPanel(new Info("Spacing", 335));
         }
         
+        Action<char>? tabListener = null;
+        
+        panel.AddButton(new Info("OpenStats", 335, 160), VanillaSprites.GreenBtnLong,
+            new Action(() => PopupScreen.instance.SafelyQueue(screen =>
+                {
+                    var stats = GetOrCreate();
+                    
+                    ModHelperTable? settings = null;
+                    var popup = screen.ShowPopup(PopupScreen.Placement.inGameCenter, "Edit Value",
+                        "Edit each game-mode's settings", new Action(() =>
+                        {
+                            for (var r = 0; r < StatProperties.Length; r++)
+                            {
+                                var row = settings!.GetRow(r);
+                                
+                                var prop = StatProperties[r];
+                                var value = long.Parse(row.GetComponentInChildren<ModHelperInputField>(true).CurrentValue[..^1]);
+
+                                SetProp(stats, prop, value);
+                            }
+                        }), "Ok", new Action(() => { Keyboard.current.remove_onTextInput(tabListener!); }), "Cancel",
+                        Popup.TransitionAnim.Scale, PopupScreen.BackGround.Grey).WaitForCompletion().FindObject("Layout");
+                    
+                    settings = popup.AddModHelperComponent(ModHelperTable.Create(
+                        new Info("Stat Settings", 1750, 700), 2,
+                        VanillaSprites.InsertPanelWhiteRound, 70, new[] { 1, 1 },
+                        60, 150, new RectOffset { top = 35, left = 50, right = 50 }));
+
+                    settings.Background.color = new Color(0.29f, 0.51f, 0.81f);
+                    settings.transform.MoveAfterSibling(popup.FindObject("Body").transform, true);
+                    
+                    ModHelperInputField? selectedInput = null;
+                    tabListener = c =>
+                    {
+                        if (c != 9) return;
+
+                        try
+                        {
+                            var idx = (selectedInput == null ? 0 : selectedInput.GetComponentInParent<ModHelperTableRow>().Row) +
+                                      (Keyboard.current.shiftKey.isPressed ? -1 : 1);
+                            if (idx < 1 || idx >= settings.RowCount) return;
+
+                            settings.GetRow(idx).GetComponentInChildren<ModHelperInputField>()?.InputField.Select();
+                            settings.ScrollTo(idx);
+                        }
+                        catch (Il2CppException) // popup probably closed, remove listener
+                        {
+                            Keyboard.current.remove_onTextInput(tabListener);
+                        }
+                    };
+                    Keyboard.current.add_onTextInput(tabListener);
+                    
+                    for (var r = 0; r < StatProperties.Length; r++)
+                    {
+                        var prop = StatProperties[r];
+                        var value = GetProp(stats, prop);
+                        
+                        var spaced = Regex.Replace(prop.Name, @"([a-z])([A-Z])|([A-Z])([A-Z][a-z])", "$1$3 $2$4");
+                        var name = char.ToUpper(spaced[0]) + spaced[1..];
+
+                        var input = ModHelperInputField.Create(new Info("Value"), value.ToString(),
+                            VanillaSprites.BlueInsertPanelRound, null, 60,
+                            TMP_InputField.CharacterValidation.Digit);
+                        
+                        settings.SetValue(r, 0, ModHelperText.Create(new Info("Text"), name, 65));
+                        settings.SetValue(r, 1, input);
+                        
+                        input.InputField.onSelect.AddListener(new Action<string>(_ =>
+                        {
+                            selectedInput = input;
+                        }));
+                        input.InputField.onDeselect.AddListener(new Action<string>(_ =>
+                        {
+                            selectedInput = null;
+                        }));
+                    }
+                    
+                    popup.AddModHelperPanel(new Info("Spacing", 90)).
+                        transform.MoveAfterSibling(settings.transform, true);
+        
+                    var text = popup.AddModHelperComponent(ModHelperText.Create(new Info("HintText", settings.RectTransform.rect.width, 100),
+                        "Press TAB to navigate quickly!", 50));
+                    text.Text.font = Fonts.Btd6FontBody;
+                    text.transform.MoveAfterSibling(popup.FindObject("Body").transform, true);
+                })
+            )).AddText(new Info("Text", 300, 100), "Edit Stats", 40);
+        
         var text = base.GetValue();
         text.SetInfo(new Info("ValueText", 320));
         panel.Add(text);
@@ -976,6 +1233,17 @@ public class TowerPlayerDataSetting : NumberPlayerDataSetting
         }
         writer.WriteEndObject();
         
+        var stats = Get();
+        if (stats != null)
+        {
+            writer.WriteStartObject("stats");
+            foreach (var property in StatProperties)
+            {
+                writer.WriteNumber(property.Name, GetProp(stats, property));
+            }
+            writer.WriteEndObject();
+        }
+
         writer.WriteEndObject();
     }
     protected override void DeserializeSelf(ref Utf8JsonReader reader)
@@ -1008,8 +1276,35 @@ public class TowerPlayerDataSetting : NumberPlayerDataSetting
                     }
                     break;
                 }
+                case "stats":
+                {
+                    var stats = GetOrCreate();
+                    
+                    reader.Read(); // start obj
+                    while (reader.Read())
+                    {
+                        if (reader.TokenType == JsonTokenType.EndObject) break;
+
+                        var stat = reader.GetString();
+                        reader.Read();
+                        var value = reader.GetInt64();
+                        
+                        var property = StatProperties.FirstOrDefault(p => p.Name == stat);
+                        if (property == null) continue;
+
+                        SetProp(stats, property, value);
+                    }
+                    break;
+                }
             }
         }
+    }
+
+    public override void ResetToDefault()
+    {
+        Dict.Remove(_tower.towerId);
+        PlacedDict.Remove(_tower.towerId);
+        base.ResetToDefault();
     }
 
     public override string GetId()
@@ -1434,5 +1729,194 @@ public class PowerPlayerDataSetting : NumberPlayerDataSetting
     public override string GetId()
     {
         return _power.name;
+    }
+}
+
+public class SocialSeasonBadgePlayerDataSetting : PlayerDataSetting
+{
+    private readonly int _maxSeason;
+
+    public SocialSeasonBadgePlayerDataSetting(int maxSeason) : base("Social Season Badges", VanillaSprites.EventSocialSeasonsIcon)
+    {
+        _maxSeason = maxSeason;
+    }
+
+    protected override ModHelperComponent GetValue()
+    {
+        return ModHelperPanel.Create(new Info("Value", InfoPreset.FillParent));
+    }
+
+    protected override void ShowEditValuePopup(PopupScreen screen)
+    {
+        var tierTypes = new[] { SocialSeasonBadgeType.None }
+            .Concat(Enum.GetValues<SocialSeasonBadgeType>()
+                .Where(t => t != SocialSeasonBadgeType.None && t != SocialSeasonBadgeType.SeasonChampion))
+            .ToArray();
+
+        var tierOptions = tierTypes
+            .Select(t => t.ToString().Replace("Season", "").Replace("Tier", "Tier "))
+            .ToIl2CppList();
+
+        var seasonOptions = new[] { "All Seasons" }
+            .Concat(Enumerable.Range(1, _maxSeason).Select(i => $"Season {i}"))
+            .ToIl2CppList();
+
+        var selectedSeason = 0;
+        var selectedTier = 0;
+        var champion = false;
+
+        ModHelperDropdown? tierDropdown = null;
+        ModHelperCheckbox? championCheckbox = null;
+
+        int GetSeasonTierIndex(int season) =>
+            Game.Player.Data.socialSeasonBadgesSequential.TryGetValue(season, out var badge) &&
+            Enum.TryParse<SocialSeasonBadgeType>(badge, out var type)
+                ? Math.Max(0, Array.IndexOf(tierTypes, type))
+                : 0;
+
+        void PopulateForSeason(int season)
+        {
+            selectedSeason = season;
+
+            if (season == 0)
+            {
+                var allTiers = Enumerable.Range(1, _maxSeason).Select(GetSeasonTierIndex).Distinct().ToArray();
+                selectedTier = allTiers.Length == 1 ? allTiers[0] : 0;
+                champion = Enumerable.Range(1, _maxSeason).All(s => Game.Player.Data.championSocialSeasons.Contains(s));
+            }
+            else
+            {
+                selectedTier = GetSeasonTierIndex(season);
+                champion = Game.Player.Data.championSocialSeasons.Contains(season);
+            }
+
+            tierDropdown!.Dropdown.value = selectedTier;
+            championCheckbox!.SetChecked(champion);
+        }
+
+        var popup = screen.ShowPopup(PopupScreen.Placement.inGameCenter, "Edit Value",
+            "Edit social season badges",
+            new Action(() =>
+            {
+                var seasons = selectedSeason == 0 ? Enumerable.Range(1, _maxSeason) : new[] { selectedSeason };
+                var tier = tierTypes[selectedTier];
+
+                foreach (var season in seasons)
+                {
+                    if (tier == SocialSeasonBadgeType.None) Game.Player.Data.socialSeasonBadgesSequential.Remove(season);
+                    else Game.Player.Data.socialSeasonBadgesSequential[season] = tier.ToString();
+
+                    if (champion && !Game.Player.Data.championSocialSeasons.Contains(season))
+                    {
+                        Game.Player.Data.championSocialSeasons.Add(season);
+                    }
+                    else if (!champion)
+                    {
+                        Game.Player.Data.championSocialSeasons.Remove(season);
+                    }
+                }
+
+                ReloadVisuals?.Invoke();
+            }), "Ok", new Action(() => { }), "Cancel",
+            Popup.TransitionAnim.Scale, PopupScreen.BackGround.Grey).WaitForCompletion().FindObject("Layout");
+
+        var table = popup.AddModHelperComponent(ModHelperTable.Create(
+            new Info("SocialSeasonSettings", 1500, 400), 2,
+            VanillaSprites.InsertPanelWhiteRound, 70, new[] { 1, 1 },
+            60, 150, new RectOffset { top = 35, left = 50, right = 50 }));
+
+        table.Background.color = new Color(0.29f, 0.51f, 0.81f);
+        table.transform.MoveAfterSibling(popup.FindObject("Body").transform, true);
+
+        tierDropdown = ModHelperDropdown.Create(new Info("TierDropdown", 600, 125),
+            tierOptions, 1000, new Action<int>(i => selectedTier = i),
+            VanillaSprites.BlueInsertPanelRound, 60f);
+
+        championCheckbox = ModHelperCheckbox.Create(new Info("ChampionCheckbox", 100),
+            false, VanillaSprites.SmallSquareDarkInner,
+            new Action<bool>(b => champion = b));
+
+        table.SetValue(0, 0, ModHelperText.Create(new Info("Text"), "Max Tier", 65));
+        table.SetValue(0, 1, tierDropdown);
+        table.SetValue(1, 0, ModHelperText.Create(new Info("Text"), "Champion", 65));
+        table.SetValue(1, 1, championCheckbox);
+
+        popup.AddModHelperPanel(new Info("Spacing", 90))
+            .transform.MoveAfterSibling(table.transform, true);
+        
+        var seasonPanel = popup.AddModHelperPanel(new Info("SeasonPanel", 1500, 150),
+            null, RectTransform.Axis.Horizontal, 50);
+        seasonPanel.transform.MoveAfterSibling(table.transform, true);
+
+        seasonPanel.AddText(new Info("SeasonText", 300, 125), "Season", 65);
+        seasonPanel.AddModHelperComponent(ModHelperDropdown.Create(
+            new Info("SeasonDropdown", 800, 125),
+            seasonOptions, 1000, new Action<int>(PopulateForSeason),
+            VanillaSprites.BlueInsertPanelRound, 60f));
+
+        popup.AddModHelperPanel(new Info("Spacing", 90))
+            .transform.MoveAfterSibling(seasonPanel.transform, true);
+        PopulateForSeason(0);
+    }
+
+    public override void ResetToDefault()
+    {
+        Game.Player.Data.socialSeasonBadgesSequential.Clear();
+        Game.Player.Data.championSocialSeasons.Clear();
+        ReloadVisuals?.Invoke();
+    }
+
+    protected override void SerializeSelf(Utf8JsonWriter writer)
+    {
+        writer.WriteStartObject();
+
+        writer.WriteStartObject("sequential");
+        foreach (var kv in Game.Player.Data.socialSeasonBadgesSequential)
+        {
+            writer.WriteString(kv.Key.ToString(), kv.Value);
+        }
+        writer.WriteEndObject();
+
+        writer.WriteStartArray("champion");
+        foreach (var season in Game.Player.Data.championSocialSeasons)
+        {
+            writer.WriteNumberValue(season);
+        }
+        writer.WriteEndArray();
+
+        writer.WriteEndObject();
+    }
+
+    protected override void DeserializeSelf(ref Utf8JsonReader reader)
+    {
+        Game.Player.Data.socialSeasonBadgesSequential.Clear();
+        Game.Player.Data.championSocialSeasons.Clear();
+
+        while (reader.Read())
+        {
+            if (reader.TokenType == JsonTokenType.EndObject) return;
+
+            switch (reader.GetString())
+            {
+                case "sequential":
+                    reader.Read();
+                    while (reader.Read())
+                    {
+                        if (reader.TokenType == JsonTokenType.EndObject) break;
+                        var season = int.Parse(reader.GetString()!);
+                        reader.Read();
+                        Game.Player.Data.socialSeasonBadgesSequential[season] = reader.GetString()!;
+                    }
+                    break;
+                case "champion":
+                    reader.Read();
+                    while (reader.Read())
+                    {
+                        if (reader.TokenType == JsonTokenType.EndArray) break;
+                        Game.Player.Data.championSocialSeasons.Add(reader.GetInt32());
+                    }
+                    break;
+            }
+        }
     }
 }

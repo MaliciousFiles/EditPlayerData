@@ -3,6 +3,7 @@ using System.Collections;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Reflection;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using BTD_Mod_Helper;
@@ -11,12 +12,15 @@ using BTD_Mod_Helper.Api.Components;
 using BTD_Mod_Helper.Api.Enums;
 using BTD_Mod_Helper.Extensions;
 using EditPlayerData.UI;
+using EditPlayerData.Utils;
 using HarmonyLib;
 using Il2Cpp;
 using Il2CppAssets.Scripts.Data;
+using Il2CppAssets.Scripts.Data.Badges;
 using Il2CppAssets.Scripts.Data.Boss;
 using Il2CppAssets.Scripts.Data.Feats;
 using Il2CppAssets.Scripts.Data.Legends;
+using Il2CppAssets.Scripts.Data.Store;
 using Il2CppAssets.Scripts.Models;
 using Il2CppAssets.Scripts.Models.Artifacts;
 using Il2CppAssets.Scripts.Models.Profile;
@@ -28,6 +32,7 @@ using Il2CppAssets.Scripts.Unity.Player;
 using Il2CppAssets.Scripts.Unity.UI_New.Achievements;
 using Il2CppAssets.Scripts.Unity.UI_New.ChallengeEditor;
 using Il2CppAssets.Scripts.Unity.UI_New.InGame;
+using Il2CppAssets.Scripts.Unity.UI_New.Legends;
 using Il2CppAssets.Scripts.Unity.UI_New.Popups;
 using Il2CppAssets.Scripts.Utils;
 using Il2CppInterop.Runtime;
@@ -54,8 +59,8 @@ public class EditPlayerDataMenu : ModGameMenu<ContentBrowser>
                 new PurchasePlayerDataSetting("Unlocked Fast Track", VanillaSprites.FastTrackModeIcon,
                     "btd6_fasttrackpack", LootFrom.iap,
                     t => GetPlayer().Data.unlockedFastTrack = t),
-                new PurchasePlayerDataSetting("Unlocked Rogue Legends", VanillaSprites.LegendRogueShop, "btd6_legendsrogue", LootFrom.iap),
-                new PurchasePlayerDataSetting("Unlocked Frontier Legends", VanillaSprites.LegendFrontierShop, "btd6_legendsfrontier", LootFrom.iap),
+                new PurchasePlayerDataSetting("Unlocked Rogue Legends", VanillaSprites.LegendsBtnFeatureRogue, "btd6_legendsrogue", LootFrom.iap),
+                new PurchasePlayerDataSetting("Unlocked Frontier Legends", VanillaSprites.LegendsBtnFeatureFrontier, "btd6_legendsfrontier", LootFrom.iap),
                 new PurchasePlayerDataSetting("Unlocked Map Editor", VanillaSprites.MapEditorBtn, "btd6_mapeditorsupporter_new", LootFrom.iap,
                     t => GetPlayer().Data.hasUnlockedMapEditor = t),
                 new KonFuzePlayerDataSetting("Monkey Money", VanillaSprites.MonkeyMoneyShop, 0,
@@ -67,8 +72,16 @@ public class EditPlayerDataMenu : ModGameMenu<ContentBrowser>
                 new NumberPlayerDataSetting("Trophies", VanillaSprites.TrophyIcon, 0,
                     () => GetPlayer().Data.trophies.ValueInt,
                     t => GetPlayer().GainTrophies(t - GetPlayer().Data.trophies.ValueInt, "")),
+                new BoolPlayerDataSetting("Unlocked Creator Hub", VanillaSprites.CreatorHubUnlock, false,
+                    () => GetPlayer().Data.hasUnlockedCreatorHub, t => GetPlayer().Data.hasUnlockedCreatorHub = t),
                 new NumberPlayerDataSetting("Rogue XP", VanillaSprites.RogueXpShopIconLarge, 0,
                     () => GetPlayer().Data.legendsData.rogueLegendXp, t => GetPlayer().Data.legendsData.rogueLegendXp = t),
+                new NumberPlayerDataSetting("Frontier Bananas", VanillaSprites.FrontierGoldenBananas, 0,
+                    () => FrontierLegendsManager.FrontierSaveData?.Currency ?? 0, t =>
+                    {
+                        if (FrontierLegendsManager.FrontierSaveData is null) return;
+                        FrontierLegendsManager.FrontierSaveData.currency = t;
+                    }),
                 new BoolPlayerDataSetting("Unlocked Big Bloons", VanillaSprites.BigBloonModeIcon, false,
                     () => GetPlayer().Data.unlockedBigBloons, t => GetPlayer().Data.unlockedBigBloons = t),
                 new BoolPlayerDataSetting("Unlocked Small Bloons", VanillaSprites.SmallBloonModeIcon, false,
@@ -91,12 +104,7 @@ public class EditPlayerDataMenu : ModGameMenu<ContentBrowser>
                         var key = GetPlayer().Data.selectedTowerForUnlockProgression ?? "editplayerdata";
                         if (dict.TryGetValue(key, out var val)) val.Value = t;
                         else dict[key] = new KonFuze_NoShuffle(t);
-                    }),
-                new NumberPlayerDataSetting("Odyssey Stars", VanillaSprites.OdysseyStarIcon, 0,
-                    () => GetPlayer().Data.completedOdysseys.GetValues().ToList().Sum(v=>v.ValueInt+3),
-                    t => GetPlayer().Data.completedOdysseys["EditPlayerData"] = new KonFuze_NoShuffle(
-                        t - GetPlayer().Data.completedOdysseys.Keys().ToList().Where(k=>k != "EditPlayerData")
-                            .Sum(k=>GetPlayer().Data.completedOdysseys[k].ValueInt+3) - 3)),
+                    })
             }
         },
         {
@@ -127,93 +135,16 @@ public class EditPlayerDataMenu : ModGameMenu<ContentBrowser>
             "Banners", new List<PlayerDataSetting>() // uses a loop to reduce hard-coded values
         },
         {
-            "Online Modes", new List<PlayerDataSetting>() // uses a loop to reduce hard-coded values
+            "Badges", new List<PlayerDataSetting>() // uses a loop to reduce hard-coded values
+        },
+        {
+            "Perks", new List<PlayerDataSetting>() // uses a loop to reduce hard-coded values 
         },
         {
             "Achievements", new List<PlayerDataSetting>() // uses a loop to reduce hard-coded values
         },
         {
-            "Stats", new List<PlayerDataSetting>
-            {
-                new KonFuzePlayerDataSetting("Games Played", VanillaSprites.HomePlayBtn, 0,
-                    () => GetPlayer().Data.analyticsKonFuze.basicStats.gamesPlayed),
-                new NumberPlayerDataSetting("Games Won", VanillaSprites.TrophyIcon, 0,
-                    () => GetPlayer().Data.completedGame, t => GetPlayer().Data.completedGame = t),
-                new NumberPlayerDataSetting("Highest Round (All Time)", VanillaSprites.BadIcon, 0,
-                    () => GetPlayer().Data.highestSeenRound, t => GetPlayer().Data.highestSeenRound = t),
-                new NumberPlayerDataSetting("Highest Round (Current Version)", VanillaSprites.ZomgIcon, 0,
-                    () => GetPlayer().Data.highestSeenRoundCurrentVersion, t => GetPlayer().Data.highestSeenRoundCurrentVersion = t),
-                new KonFuzePlayerDataSetting("Monkeys Placed", VanillaSprites.DartMonkey000, 0,
-                    () => GetPlayer().Data.analyticsKonFuze.basicStats.totalTowersPlaced),
-                new KonFuzePlayerDataSetting("Total Pop Count", VanillaSprites.Red, 0,
-                    () => GetPlayer().Data.analyticsKonFuze.basicStats.bloonsPopped),
-                new KonFuzePlayerDataSetting("Total Co-Op Pop Count", VanillaSprites.Coop2PlayerIcon, 0,
-                    () => GetPlayer().Data.analyticsKonFuze.coopBloonsPopped),
-                new KonFuzePlayerDataSetting("Camo Bloons Popped", VanillaSprites.CamoBloonIcon, 0,
-                    () => GetPlayer().Data.analyticsKonFuze.basicStats.camosPopped),
-                new KonFuzePlayerDataSetting("Lead Bloons Popped", VanillaSprites.LeadBloonIcon, 0,
-                    () => GetPlayer().Data.analyticsKonFuze.basicStats.leadPopped),
-                new KonFuzePlayerDataSetting("Purple Bloons Popped", VanillaSprites.PurpleBloonIcon, 0,
-                    () => GetPlayer().Data.analyticsKonFuze.basicStats.purplesPopped),
-                new KonFuzePlayerDataSetting("Regrow Bloons Popped", VanillaSprites.RegrowBloonIcon, 0,
-                    () => GetPlayer().Data.analyticsKonFuze.basicStats.regrowPopped),
-                new KonFuzePlayerDataSetting("Ceramic Bloons Popped", VanillaSprites.CeramicBloonIcon, 0,
-                    () => GetPlayer().Data.analyticsKonFuze.basicStats.ceramicsPopped),
-                new KonFuzePlayerDataSetting("Moabs Popped", VanillaSprites.MoabBloonIcon, 0,
-                    () => GetPlayer().Data.analyticsKonFuze.basicStats.moabsPopped),
-                new KonFuzePlayerDataSetting("Bfbs Popped", VanillaSprites.BfbIcon, 0,
-                    () => GetPlayer().Data.analyticsKonFuze.basicStats.bfbsPopped),
-                new KonFuzePlayerDataSetting("Zomgs Popped", VanillaSprites.ZomgIcon, 0,
-                    () => GetPlayer().Data.analyticsKonFuze.basicStats.zomgsPopped),
-                new KonFuzePlayerDataSetting("Ddts Popped", VanillaSprites.DdtIcon, 0,
-                    () => GetPlayer().Data.analyticsKonFuze.basicStats.ddtsPopped),
-                new KonFuzePlayerDataSetting("Bads Popped", VanillaSprites.BadIcon, 0,
-                    () => GetPlayer().Data.analyticsKonFuze.basicStats.badsPopped),
-                new KonFuzePlayerDataSetting("Bloons Leaked", VanillaSprites.LivesIcon, 0,
-                    () => GetPlayer().Data.analyticsKonFuze.basicStats.bloonsLeaked),
-                new KonFuzePlayerDataSetting("Cash Generated", VanillaSprites.StartingCash, 0,
-                    () => GetPlayer().Data.analyticsKonFuze.basicStats.cashEarned),
-                new KonFuzePlayerDataSetting("Cash Gifted", VanillaSprites.GiftBoxIcon, 0,
-                    () => GetPlayer().Data.analyticsKonFuze.coopCashGiven),
-                new KonFuzePlayerDataSetting("Abilities Used", VanillaSprites.ActivatedAbilityIcon, 0,
-                    () => GetPlayer().Data.analyticsKonFuze.basicStats.totalAbilitiesActivated),
-                new KonFuzePlayerDataSetting("Powers Used", VanillaSprites.PowersIcon, 0,
-                    () => GetPlayer().Data.analyticsKonFuze.basicStats.totalPowersActivated),
-                new KonFuzePlayerDataSetting("Insta Monkeys Used", VanillaSprites.InstasIcon, 0,
-                    () => GetPlayer().Data.analyticsKonFuze.basicStats.instaMonkeysUsed),
-                new NumberPlayerDataSetting("Daily Reward Chests Opened", VanillaSprites.DailyChestIcon, 0,
-                    () => GetPlayer().Data.dailyRewardIndex, t => GetPlayer().Data.dailyRewardIndex = t),
-                new KonFuzePlayerDataSetting("Daily Reward Chests Opened", VanillaSprites.DailyChestIcon, 0,
-                    () => GetPlayer().Data.analyticsKonFuze.dailyReidCount),
-                new NumberPlayerDataSetting("Challenges Completed", VanillaSprites.ChallengesIcon, 0,
-                    () => GetPlayer().Data.totalDailyChallengesCompleted, t => GetPlayer().Data.totalDailyChallengesCompleted = t),
-                new KonFuzePlayerDataSetting("Odysseys Completed", VanillaSprites.OdysseyStarIcon, 0,
-                    () => GetPlayer().Data.totalCompletedOdysseys),
-                new KonFuzePlayerDataSetting("Lifetime Trophies", VanillaSprites.TrophyIcon, 0,
-                    () => GetPlayer().Data.lifetimeTrophies),
-                new KonFuzePlayerDataSetting("Necro Bloons Reanimated", VanillaSprites.NecroBloonIcon, 0,
-                    () => GetPlayer().Data.analyticsKonFuze.necroBloonsReanimated),
-                new NumberPlayerDataSetting("Collection Chests Opened", VanillaSprites.CollectionEventLootIconChristmas, 0,
-                    () => GetPlayer().Data.collectionEventCratesOpened, t => GetPlayer().Data.collectionEventCratesOpened = t),
-                new NumberPlayerDataSetting("Golden Bloons Popped", VanillaSprites.GoldenBloonIcon, 0,
-                    () => GetPlayer().Data.goldenBloonsPopped, t => GetPlayer().Data.goldenBloonsPopped = t),
-                new NumberPlayerDataSetting("Monkey Team Wins", VanillaSprites.MonkeyTeamsIcon, 0,
-                    () => GetPlayer().Data.monkeyTeamsWins, t => GetPlayer().Data.monkeyTeamsWins = t),
-                new KonFuzePlayerDataSetting("Bosses Popped", VanillaSprites.BossT5Icon, 0,
-                    () => GetPlayer().Data.analyticsKonFuze.basicStats.bossesPopped),
-                new KonFuzePlayerDataSetting("Damage Done To Bosses", VanillaSprites.BossT1Icon, 0,
-                    () => GetPlayer().Data.analyticsKonFuze.basicStats.damageDoneToBosses),
-                
-                new NumberPlayerDataSetting("Continues", VanillaSprites.ContinueIcon, 0,
-                    () => GetPlayer().Data.continuesUsed.ValueInt, t => GetPlayer().Data.continuesUsed.Value = t),
-                new NumberPlayerDataSetting("Challenges Played", VanillaSprites.ChallengesIcon, 0,
-                    () => GetPlayer().Data.challengesPlayed.ValueInt, t => GetPlayer().Data.challengesPlayed.Value = t),
-                new NumberPlayerDataSetting("Hosted Coop Games", VanillaSprites.CoOpIcon, 0,
-                    () => GetPlayer().Data.hostedCoopGames, t => GetPlayer().Data.hostedCoopGames = t),
-            }
-        },
-        {
-            "Towers Placed", new List<PlayerDataSetting>() // uses a loop to reduce hard-coded values
+            "Stats", new List<PlayerDataSetting>() // filled from StatsBySource in InitStats
         },
         {
             "Artifacts", new List<PlayerDataSetting>() // uses a loop to reduce hard-coded values 
@@ -224,7 +155,7 @@ public class EditPlayerDataMenu : ModGameMenu<ContentBrowser>
     {
         if (GetPlayer().OnlineData == null)
         {
-            Settings["Online Modes"].RemoveAll(s => s.Name.StartsWith("CT")); // contested territory doesn't work w/o OnlineData
+            Settings["Badges"].RemoveAll(s => s.Name.StartsWith("CT")); // contested territory doesn't work w/o OnlineData
         }
 
         var writer = new Utf8JsonWriter(file);
@@ -250,7 +181,7 @@ public class EditPlayerDataMenu : ModGameMenu<ContentBrowser>
     {
         if (GetPlayer().OnlineData == null)
         {
-            Settings["Online Modes"].RemoveAll(s => s.Name.StartsWith("CT")); // contested territory doesn't work w/o OnlineData
+            Settings["Badges"].RemoveAll(s => s.Name.StartsWith("CT")); // contested territory doesn't work w/o OnlineData
         }
 
         ReadOnlySpan<byte> jsonReadOnlySpan = File.ReadAllBytes(file);
@@ -273,7 +204,10 @@ public class EditPlayerDataMenu : ModGameMenu<ContentBrowser>
                 var settingId = reader.GetString()!;
 
                 reader.Read();
-                Settings[category].Find(s => s.GetId() == settingId)?.Deserialize(ref reader);
+                if (Settings.TryGetValue(category, out var settings))
+                {
+                    settings.Find(s => s.GetId() == settingId)?.Deserialize(ref reader);
+                }
             }
         }
     }
@@ -293,8 +227,7 @@ public class EditPlayerDataMenu : ModGameMenu<ContentBrowser>
         Settings["Powers"].Clear();
         Settings["Instas"].Clear();
         Settings["Banners"].Clear();
-        Settings["Online Modes"].Clear();
-        Settings["Towers Placed"].Clear();
+        Settings["Badges"].Clear();
         
         foreach (var item in GameData.Instance.trophyStoreItems.GetAllItems())
         {
@@ -311,39 +244,7 @@ public class EditPlayerDataMenu : ModGameMenu<ContentBrowser>
         {
             if (skin.isDefaultTowerSkin)
             {
-                Settings["Heroes"].Add(new BoolPlayerDataSetting(
-                    LocalizationManager.Instance.Format(skin.name), skin.icon.AssetGUID,
-                    false, () => Game.Player.Data.unlockedHeroes.Contains(skin.name),
-                    val =>
-                    {
-                        if (val) Game.Player.Data.unlockedHeroes.Add(skin.name);
-                        else Game.Player.Data.unlockedHeroes.Remove(skin.name);
-                    }));
-                Settings["Towers Placed"].Add(new NumberPlayerDataSetting(
-                    LocalizationManager.Instance.Format(skin.name),
-                    skin.icon.AssetGUID, 0,
-                    () =>
-                    {
-                        var dict = GetPlayer().Data.analyticsKonFuze.basicStats.heroesPlacedByName;
-                        return dict.ContainsKey(skin.baseTowerName) ?
-                            dict[skin.baseTowerName].ValueInt : 0;
-                    },
-                    t =>
-                    {
-                        var dict = GetPlayer().Data.analyticsKonFuze.basicStats.heroesPlacedByName;
-                        if (t <= 0)
-                        {
-                            dict.Remove(skin.baseTowerName);
-                            return;
-                        }
-                        
-                        if (!dict.TryGetValue(skin.baseTowerName, out var ret))
-                        {
-                            ret = dict[skin.baseTowerName] = new KonFuze_NoShuffle();
-                        }
-
-                        ret.Value = t;
-                    }));
+                Settings["Heroes"].Add(new HeroPlayerDataSetting(skin));
                 continue;
             }
             
@@ -363,23 +264,35 @@ public class EditPlayerDataMenu : ModGameMenu<ContentBrowser>
             Settings["Achievements"].Add(new BoolPlayerDataSetting(
                 LocalizationManager.Instance.Format(achievement.name),
                 achievement.achievementIcon.AssetGUID, false,
-                () => GetPlayer().Data.achievementsClaimed.Contains(achievement.achievementId),
+                () =>
+                {
+                    var list = achievement.legendsName != ""
+                        ? GetPlayer().Data.legendsData.featsClaimed
+                        : GetPlayer().Data.achievementsClaimed;
+                    return list.Contains(achievement.achievementId);
+                },
                 t =>
                 {
+                    var claimed = achievement.legendsName != ""
+                        ? GetPlayer().Data.legendsData.featsClaimed
+                        : GetPlayer().Data.achievementsClaimed;
+
                     Game.instance.achievementManager.TryGetActiveAchievement(achievement.achievementId, out var active);
-                    
+
                     if (t)
                     {
-                        Game.Player.Data.achievementsClaimed.Add(achievement.achievementId);
-                        data.achievementsProgress[achievement.achievementId] = achievement.achievementGoal;
+                        claimed.Add(achievement.achievementId);
+                        if (achievement.legendsName != "") GetPlayer().Data.legendsData.featsProgress[achievement.achievementId] = achievement.achievementGoal;
+                        else GetPlayer().Data.achievementsProgress[achievement.achievementId] = achievement.achievementGoal;
                         if (active == null) return;
                         active.claimed = true;
                         active.currentProgress = active.Goal;
                     }
                     else
                     {
-                        Game.Player.Data.achievementsClaimed.Remove(achievement.achievementId);
-                        data.achievementsProgress[achievement.achievementId] = 0;
+                        claimed.Remove(achievement.achievementId);
+                        if (achievement.legendsName != "") GetPlayer().Data.legendsData.featsProgress[achievement.achievementId] = 0;
+                        else GetPlayer().Data.achievementsProgress[achievement.achievementId] = 0;
                         if (active == null) return;
                         active.claimed = false;
                         active.currentProgress = 0;
@@ -494,32 +407,9 @@ public class EditPlayerDataMenu : ModGameMenu<ContentBrowser>
                 }));
 
             Settings["Instas"].Add(new InstaMonkeyPlayerDataSetting(tower, GetPlayer));
-
-            Settings["Towers Placed"].Add(new NumberPlayerDataSetting(
-                LocalizationManager.Instance.Format(tower.towerId),
-                tower.GetTower().icon.AssetGUID, 0,
-                () =>
-                {
-                    var dict = GetPlayer().Data.analyticsKonFuze.basicStats.towersPlacedByBaseName;
-                    return dict.ContainsKey(tower.towerId) ? dict[tower.towerId].ValueInt : 0;
-                },
-                t =>
-                {
-                    var dict = GetPlayer().Data.analyticsKonFuze.basicStats.towersPlacedByBaseName;
-                    if (t <= 0)
-                    {
-                        dict.Remove(tower.towerId);
-                        return;
-                    }
-
-                    if (!dict.TryGetValue(tower.towerId, out var ret))
-                    {
-                        ret = dict[tower.towerId] = new KonFuze_NoShuffle();
-                    }
-
-                    ret.Value = t;
-                }));
         }
+
+        InitStats();
         
         foreach (var banner in GameData.Instance.profileBanners.profileBanners)
         {
@@ -549,9 +439,30 @@ public class EditPlayerDataMenu : ModGameMenu<ContentBrowser>
             }
         }
 
+        foreach (var perk in GameData.Instance.perkData.perkDatas.Values())
+        {
+            Settings["Perks"].Add(new BoolPlayerDataSetting(perk.model.title, perk.model.icon.AssetGUID, false,
+                () => GetPlayer().Data.profilePerkData.activePerks.Contains(perk.model.title),
+                    t =>
+                    {
+                        GetPlayer().SetPerkActive(perk.model.title, t);
+                        GetPlayer().Data.profilePerkData.activePerks.AddIfNotPresent(perk.model.title);
+                    })
+                .Unlockable(() => !GetPlayer().Data.profilePerkData.unlockedPerks.Contains(perk.model.title),
+                    () => GetPlayer().AddSocialSeasonPerk(perk.model.title)));
+        }
+
+        Settings["Badges"].Add(new NumberPlayerDataSetting("Odyssey Stars", VanillaSprites.OdysseyStarIcon, 0,
+                () => GetPlayer().Data.completedOdysseys.GetValues().ToList().Sum(v => v.ValueInt + 3),
+                t => GetPlayer().Data.completedOdysseys["EditPlayerData"] = new KonFuze_NoShuffle(
+                    t - GetPlayer().Data.completedOdysseys.Keys().ToList().Where(k=>k != "EditPlayerData")
+                        .Sum(k=>GetPlayer().Data.completedOdysseys[k].ValueInt+3) - 3)));
+        
+        Settings["Badges"].Add(new SocialSeasonBadgePlayerDataSetting(GameData.Instance.socialSeasonBadges.badgeDatas.ToList().Max(b=>b.seasonNumber)));
+        
         foreach (var boss in Enum.GetValues<BossType>())
         {
-            Settings["Online Modes"].Add(new NumberPlayerDataSetting($"{boss} Normal",
+            Settings["Badges"].Add(new NumberPlayerDataSetting($"{boss} Normal",
                 VanillaSprites.ByName[$"{boss}Badge"], 0,
                 () => GetPlayer().Data.bossMedals.ContainsKey((int)boss)
                     ? GetPlayer().Data.bossMedals[(int)boss].normalBadges.ValueInt
@@ -565,7 +476,7 @@ public class EditPlayerDataMenu : ModGameMenu<ContentBrowser>
 
                     GetPlayer().Data.bossMedals[(int)boss].normalBadges.Value = t;
                 }));
-            Settings["Online Modes"].Add(new NumberPlayerDataSetting($"{boss} Elite",
+            Settings["Badges"].Add(new NumberPlayerDataSetting($"{boss} Elite",
                     VanillaSprites.ByName[$"{boss}EliteBadge"], 0,
                 () => GetPlayer().Data.bossMedals.ContainsKey((int)boss)
                     ? GetPlayer().Data.bossMedals[(int)boss].eliteBadges.ValueInt
@@ -595,7 +506,7 @@ public class EditPlayerDataMenu : ModGameMenu<ContentBrowser>
         foreach (var leaderboard in badgeToName.Keys)
         {
             var name = leaderboard == LeaderboardBadgeType.BlueDiamond ? "Diamond" : leaderboard.ToString();
-            Settings["Online Modes"].Add(new NumberPlayerDataSetting($"Boss {badgeToName[leaderboard]}",
+            Settings["Badges"].Add(new NumberPlayerDataSetting($"Boss {badgeToName[leaderboard]}",
                     VanillaSprites.ByName[$"BossMedalEvent{name}Medal"], 0,
                 () => GetPlayer().Data.bossLeaderboardMedals.ContainsKey((int)leaderboard) ? GetPlayer().Data.bossLeaderboardMedals[(int)leaderboard].ValueInt : 0,
                 t =>
@@ -611,7 +522,7 @@ public class EditPlayerDataMenu : ModGameMenu<ContentBrowser>
         foreach (var leaderboard in badgeToName.Keys)
         {
             var name = leaderboard == LeaderboardBadgeType.BlueDiamond ? "Diamond" : leaderboard.ToString();
-            Settings["Online Modes"].Add(new NumberPlayerDataSetting($"Elite Boss {badgeToName[leaderboard]}",
+            Settings["Badges"].Add(new NumberPlayerDataSetting($"Elite Boss {badgeToName[leaderboard]}",
                 VanillaSprites.ByName[$"EliteBossMedalEvent{name}Medal"], 0,
                 () => GetPlayer().Data.bossLeaderboardEliteMedals.ContainsKey((int)leaderboard) ? GetPlayer().Data.bossLeaderboardEliteMedals[(int)leaderboard].ValueInt : 0,
                 t =>
@@ -627,7 +538,7 @@ public class EditPlayerDataMenu : ModGameMenu<ContentBrowser>
         foreach (var leaderboard in badgeToName.Keys)
         {
             var name = leaderboard == LeaderboardBadgeType.BlueDiamond ? "Diamond" : leaderboard.ToString();
-            Settings["Online Modes"].Add(new NumberPlayerDataSetting($"Race {badgeToName[leaderboard]}",
+            Settings["Badges"].Add(new NumberPlayerDataSetting($"Race {badgeToName[leaderboard]}",
                     VanillaSprites.ByName[$"MedalEvent{name}Medal"], 0,
                 () => GetPlayer().Data.raceMedalData.ContainsKey((int)leaderboard) ? GetPlayer().Data.raceMedalData[(int)leaderboard].ValueInt : 0,
                 t =>
@@ -653,7 +564,7 @@ public class EditPlayerDataMenu : ModGameMenu<ContentBrowser>
         foreach (var leaderboard in badgeToName.Keys)
         {
             var name = leaderboard == LeaderboardBadgeType.BlueDiamond ? "Diamond" : leaderboard.ToString();
-            Settings["Online Modes"].Add(new NumberPlayerDataSetting($"CT Local {badgeToName[leaderboard]}",
+            Settings["Badges"].Add(new NumberPlayerDataSetting($"CT Local {badgeToName[leaderboard]}",
                     VanillaSprites.ByName[$"CtLocalPlayer{name}Medal"], 0,
                 () => GetPlayer().GetCtLeaderboardBadges(false).ContainsKey((int)leaderboard) ? GetPlayer().GetCtLeaderboardBadges(false)[(int)leaderboard].ValueInt : 0,
                 t =>
@@ -679,7 +590,7 @@ public class EditPlayerDataMenu : ModGameMenu<ContentBrowser>
         foreach (var leaderboard in badgeToName.Keys)
         {
             var name = leaderboard == LeaderboardBadgeType.BlueDiamond ? "Diamond" : leaderboard.ToString();
-            Settings["Online Modes"].Add(new NumberPlayerDataSetting($"CT Global {badgeToName[leaderboard]}",
+            Settings["Badges"].Add(new NumberPlayerDataSetting($"CT Global {badgeToName[leaderboard]}",
                 VanillaSprites.ByName[$"CtGlobalPlayer{name}Medal"], 0,
                 () => GetPlayer().GetCtLeaderboardBadges(true).ContainsKey((int)leaderboard) ? GetPlayer().GetCtLeaderboardBadges(true)[(int)leaderboard].ValueInt : 0,
                 t =>
@@ -694,11 +605,253 @@ public class EditPlayerDataMenu : ModGameMenu<ContentBrowser>
         }
     }
 
+    private const string MainGame = "Main Game";
+
+    private static readonly Dictionary<string, List<PlayerDataSetting>> StatsBySource = new()
+    {
+        {
+            MainGame, new List<PlayerDataSetting>
+            {
+                new NumberPlayerDataSetting("Games Won", VanillaSprites.TrophyIcon, 0,
+                    () => GetPlayer().Data.completedGame, t => GetPlayer().Data.completedGame = t),
+                new NumberPlayerDataSetting("Highest Round (All Time)", VanillaSprites.BadIcon, 0,
+                    () => GetPlayer().Data.highestSeenRound, t => GetPlayer().Data.highestSeenRound = t),
+                new NumberPlayerDataSetting("Highest Round (Current Version)", VanillaSprites.ZomgIcon, 0,
+                    () => GetPlayer().Data.highestSeenRoundCurrentVersion, t => GetPlayer().Data.highestSeenRoundCurrentVersion = t),
+                new NumberPlayerDataSetting("Daily Reward Chests Opened", VanillaSprites.DailyChestIcon, 0,
+                    () => GetPlayer().Data.dailyRewardIndex, t => GetPlayer().Data.dailyRewardIndex = t),
+                new NumberPlayerDataSetting("Challenges Completed", VanillaSprites.ChallengesIcon, 0,
+                    () => GetPlayer().Data.totalDailyChallengesCompleted, t => GetPlayer().Data.totalDailyChallengesCompleted = t),
+                new KonFuzePlayerDataSetting("Odysseys Completed", VanillaSprites.OdysseyStarIcon, 0,
+                    () => GetPlayer().Data.totalCompletedOdysseys),
+                new KonFuzePlayerDataSetting("Lifetime Trophies", VanillaSprites.TrophyIcon, 0,
+                    () => GetPlayer().Data.lifetimeTrophies),
+                new NumberPlayerDataSetting("Collection Chests Opened", VanillaSprites.CollectionEventLootIconChristmas, 0,
+                    () => GetPlayer().Data.collectionEventCratesOpened, t => GetPlayer().Data.collectionEventCratesOpened = t),
+                new NumberPlayerDataSetting("Golden Bloons Popped", VanillaSprites.GoldenBloonIcon, 0,
+                    () => GetPlayer().Data.goldenBloonsPopped, t => GetPlayer().Data.goldenBloonsPopped = t),
+                new NumberPlayerDataSetting("Monkey Team Wins", VanillaSprites.MonkeyTeamsIcon, 0,
+                    () => GetPlayer().Data.monkeyTeamsWins, t => GetPlayer().Data.monkeyTeamsWins = t),
+                new NumberPlayerDataSetting("Continues", VanillaSprites.ContinueIcon, 0,
+                    () => GetPlayer().Data.continuesUsed.ValueInt, t => GetPlayer().Data.continuesUsed.Value = t),
+                new NumberPlayerDataSetting("Challenges Played", VanillaSprites.ChallengesIcon, 0,
+                    () => GetPlayer().Data.challengesPlayed.ValueInt, t => GetPlayer().Data.challengesPlayed.Value = t),
+                new NumberPlayerDataSetting("Hosted Coop Games", VanillaSprites.CoOpIcon, 0,
+                    () => GetPlayer().Data.hostedCoopGames, t => GetPlayer().Data.hostedCoopGames = t),
+            }
+        }
+    };
+
+    private static readonly List<(string, string)> DedupeStats = new() { ("coopCashSent", "coopCashGiven") };
+    private static readonly HashSet<string> IgnoredStatProperties = new() { "gameID" };
+
+    private static Dictionary<string, string> StatIcons => new()
+    {
+        { "gamesPlayed", VanillaSprites.HomePlayBtn },
+        { "totalTowersPlaced", VanillaSprites.DartMonkey000 },
+        { "totalTowersSold", VanillaSprites.CurseNoSelling },
+        { "totalUpgradesPurchased", VanillaSprites.UpgradeBtn },
+        { "timesHeroPlaced", VanillaSprites.Quincy },
+        { "timesHeroSold", VanillaSprites.CurseNoSelling },
+        { "timesGameRestarted", VanillaSprites.RestartBtn },
+        { "thirdLevelHeroAbilityUsed", VanillaSprites.RapidShotIcon },
+        { "tenthLevelHeroAbilityUsed", VanillaSprites.StormOfArrowsIcon },
+        { "coopMaxHeroesPlacedOnScreen", VanillaSprites.AllHeroesIcon },
+        { "coopPowersUsed", VanillaSprites.PowersProPack2Shop },
+        { "coopInstaMonkeysUsed", VanillaSprites.InstaMonkeysBtn },
+        { "coopMapsBeaten", VanillaSprites.CentreMapIcon },
+        { "coop2PlayerMapsBeaten", VanillaSprites.CentreMapIcon },
+        { "coop3PlayerMapsBeaten", VanillaSprites.CentreMapIcon },
+        { "coop4PlayerMapsBeaten", VanillaSprites.CentreMapIcon },
+        { "reportedFirstPurchase", VanillaSprites.ShopBtn },
+        { "bloonPopsOnPeninsula", VanillaSprites.MapSelectPeninsulaButton },
+        { "bloonPopsMasterAlchemist", VanillaSprites.Alchemist050 },
+        { "bloonsRevealedByShimmer", VanillaSprites.ShimmerUpgradeIcon },
+        { "masterOfLife", VanillaSprites.LivesIcon },
+        { "rainbowBloonsPoppedWithMagic", VanillaSprites.RainbowBloonsIcon },
+        { "adoraDarkTempleTransformed", VanillaSprites.VoidoraPortraitLvl20SunGodVengful },
+        { "axisOfHavok", VanillaSprites.T5SnipersIcon },
+        { "kaliMaa", VanillaSprites.BloodSacrificeAA },
+        { "toolsToDarwinUpgradeCount", VanillaSprites.UpgradeBtn },
+        { "instaCenturyTowerCount", VanillaSprites.InstaMonkeysBtn },
+        { "tier5InstasUsed", VanillaSprites.InstaRandomTier5 },
+        { "dartlingGunnerPops", VanillaSprites.DartlingGunnerIcon },
+        { "crashOfTheTitansCount", VanillaSprites.FortifiedBloonsIcon },
+        { "moabTakedownsCount", VanillaSprites.MOABIcon },
+        { "redeployChinookCount", VanillaSprites.SupportChinookIcon },
+        { "perfectParagon", VanillaSprites.ParagonIcon },
+        { "criticalHits", VanillaSprites.Hit },
+        { "studentLoans", VanillaSprites.StudentLoans },
+        { "gluedBloons", VanillaSprites.GlueGunnerIcon },
+        { "illBeBackMoneySpent", VanillaSprites.ContinueBtn },
+        { "hasPlacedVtsg", VanillaSprites.AdoraPortraitLvl20SunGodVengeful },
+        { "caveMonkeyRestingPlaceHits", VanillaSprites.CaveMonkeyIcon },
+        { "coopCashRecieved", VanillaSprites.CashDropIcon },
+        { "ecoEarned", VanillaSprites.StartingCash },
+        { "bloonsPopped", VanillaSprites.Red },
+        { "coopBloonsPopped", VanillaSprites.Coop2PlayerIcon },
+        { "camosPopped", VanillaSprites.CamoBloonIcon },
+        { "leadPopped", VanillaSprites.LeadBloonIcon },
+        { "fortifiedPopped", VanillaSprites.FortifiedBloonsIcon },
+        { "purplesPopped", VanillaSprites.PurpleBloonIcon },
+        { "regrowPopped", VanillaSprites.RegrowBloonIcon },
+        { "ceramicsPopped", VanillaSprites.CeramicBloonIcon },
+        { "moabsPopped", VanillaSprites.MoabBloonIcon },
+        { "bfbsPopped", VanillaSprites.BfbIcon },
+        { "zomgsPopped", VanillaSprites.ZomgIcon },
+        { "goldsPopped", VanillaSprites.GoldenBloonIcon },
+        { "ddtsPopped", VanillaSprites.DdtIcon },
+        { "badsPopped", VanillaSprites.BadIcon },
+        { "bloonsLeaked", VanillaSprites.LivesIcon },
+        { "cashEarned", VanillaSprites.StartingCash },
+        { "coopCashGiven", VanillaSprites.GiftBoxIcon },
+        { "totalAbilitiesActivated", VanillaSprites.ActivatedAbilityIcon },
+        { "totalPowersActivated", VanillaSprites.PowersIcon },
+        { "instaMonkeysUsed", VanillaSprites.InstasIcon },
+        { "dailyReidCount", VanillaSprites.DailyChestIcon },
+        { "necroBloonsReanimated", VanillaSprites.NecroBloonIcon },
+        { "bossesPopped", VanillaSprites.BossT5Icon },
+        { "damageDoneToBosses", VanillaSprites.BossT1Icon },
+        { "monkeyMoneyEarned", VanillaSprites.MonkeyMoneyShop },
+        
+        { "bossesDefeated", VanillaSprites.BossT1Icon },
+        { "fullParty", VanillaSprites.FullParty },
+        { "campaignMapsWon", VanillaSprites.MapBeginnerBtn },
+        { "masterBlacksmith", VanillaSprites.MasterBlacksmith },
+        { "overgeared", VanillaSprites.Overgeared },
+        { "perfectAdventure", VanillaSprites.PerfectAdventure },
+        { "perfectTrade", VanillaSprites.PerfectTrade },
+        { "extractedArtifacts", VanillaSprites.ArtifactAddedPreservatives },
+        { "totalBoostMonkeys", VanillaSprites.MonkeyBoost },
+        { "tomfoolery", VanillaSprites.WhatTomfoolery },
+        { "commonArtifactsCollected", GameData.Instance.rogueData.GetArtifactFrameOfType("common", 1).AssetGUID },
+        { "rareArtifactsCollected", GameData.Instance.rogueData.GetArtifactFrameOfType("rare", 1).AssetGUID },
+        { "legendaryArtifactsCollected", GameData.Instance.rogueData.GetArtifactFrameOfType("legendary", 1).AssetGUID },
+        { "commonBoostsCollected", VanillaSprites.MonkeyBoost },
+        { "rareBoostsCollected", VanillaSprites.MonkeyBoost },
+        { "legendaryBoostsCollected", VanillaSprites.MonkeyBoost },
+        { "spendStaminaAcrossAll", VanillaSprites.EncounterStamina },
+        { "spendGoldInGeneralStore", VanillaSprites.Gold },
+        { "extremeRunsCleared", VanillaSprites.FrontierPlayButtonExtreme },
+        { "totalFishCaught", VanillaSprites.DartFish },
+    };
+
+    private sealed class StatComparer : IEqualityComparer<PropertyInfo>
+    {
+        public bool Equals(PropertyInfo? x, PropertyInfo? y)
+        {
+            if (ReferenceEquals(x, y)) return true;
+            if (x is null || y is null) return false;
+            return SameStat(x, y);
+        }
+
+        public int GetHashCode(PropertyInfo obj) => 0;
+    }
+    
+    private static IEnumerable<PropertyInfo> KonFuzeProperties(string source, Type type) => type.GetProperties()
+        .Where(p => p.PropertyType == typeof(KonFuze) && p.CanWrite && !IgnoredStatProperties.Contains(p.Name)
+            && (source != MainGame || p.Name is not "goldsPopped" and not "goldPopped")).Distinct(new StatComparer());
+
+    private static IEnumerable<PropertyInfo> IntProperties(Type type) => type.GetProperties()
+        .Where(p => p.PropertyType == typeof(int) && p.CanWrite && !IgnoredStatProperties.Contains(p.Name));
+    
+    private static string Humanize(string propName)
+    {
+        var spaced = Regex.Replace(propName, @"([a-z])([A-Z0-9])|([A-Z])([A-Z0-9][a-z0-9])", "$1$3 $2$4");
+        return char.ToUpper(spaced[0]) + spaced[1..];
+    }
+
+    private static bool SameStat(PropertyInfo a, PropertyInfo b)
+    {
+        return a.Name == b.Name || DedupeStats.Contains((a.Name, b.Name)) || DedupeStats.Contains((b.Name, a.Name));
+    }
+    
+    private static void AddReflectedStats(List<PlayerDataSetting> list, string source,
+        Func<object?> basicOwner, Func<object?> globalOwner, Type globalType, string defaultIcon)
+    {
+        string Icon(string prop) => StatIcons.GetValueOrDefault(prop, defaultIcon);
+
+        var basicProps = KonFuzeProperties(source, typeof(BasicStats)).ToList();
+        foreach (var prop in basicProps)
+        {
+            var targets = new List<(Func<object?>, PropertyInfo)> { (basicOwner, prop) };
+
+            var globalProp = KonFuzeProperties(source, globalType).FirstOrDefault(p => SameStat(p, prop));
+            if (globalProp != null) targets.Add((globalOwner, globalProp));
+
+            list.Add(new ReflectedKonFuzePlayerDataSetting($"{source}.{prop.Name}", Humanize(prop.Name),
+                Icon(prop.Name), targets.ToArray()));
+        }
+        
+        list.AddRange(KonFuzeProperties(source, globalType).Where(p => basicProps.All(b => !SameStat(b, p))).Select(prop =>
+                new ReflectedKonFuzePlayerDataSetting($"{source}.{prop.Name}", Humanize(prop.Name), Icon(prop.Name), (globalOwner, prop))));
+    }
+
+    private static void AddLegendsSaveStats(List<PlayerDataSetting> list, string source, Func<object?> owner, Type type,
+        string defaultIcon)
+    {
+        string Icon(string prop) => StatIcons.GetValueOrDefault(prop, defaultIcon);
+
+        list.AddRange(IntProperties(type)
+            .Select(prop => new NumberPlayerDataSetting(Humanize(prop.Name), Icon(prop.Name), 0, () =>
+            {
+                if (owner() is not { } o) return 0;
+
+                if (prop.GetValue(o) is int i) return i;
+                return 0;
+            }, t =>
+            {
+                if (owner() is not { } o) return;
+                prop.SetValue(o, t);
+            })));
+    }
+
+    private static void InitStats()
+    {
+        StatsBySource[MainGame].RemoveAll(s => s is ReflectedKonFuzePlayerDataSetting);
+        foreach (var legend in Enum.GetValues<LegendType>()) StatsBySource.Remove($"{legend} Legends");
+
+        AddReflectedStats(StatsBySource[MainGame], MainGame,
+            () => GetPlayer().Data.analyticsKonFuze.basicStats,
+            () => GetPlayer().Data.analyticsKonFuze,
+            typeof(AnalyticsKonFuze), VanillaSprites.HomePlayBtn);
+
+        foreach (var legend in Enum.GetValues<LegendType>())
+        {
+            var source = $"{legend} Legends";
+            var legendName = legend.ToString(); // same as nameof(LegendType.X)
+            var icon = VanillaSprites.ByName[$"LegendsBtnFeature{legendName}"];
+
+            var list = new List<PlayerDataSetting>();
+            AddReflectedStats(list, source,
+                () => GetPlayer().Data.analyticsKonFuze.GetLegendsStatsByName(legendName)?.basicStats,
+                () => GetPlayer().Data.analyticsKonFuze.GetLegendsStatsByName(legendName),
+                typeof(LegendsStats), icon);
+            
+            switch (legend)
+            {
+                case LegendType.Rogue:
+                    AddLegendsSaveStats(list, source, ()=>RogueLegendsManager.instance?.RogueSaveData?.totalCampaignStats,
+                        typeof(RogueCampaignStats), icon);
+                    break;
+                case LegendType.Frontier:
+                    AddLegendsSaveStats(list, source, ()=>FrontierLegendsManager.FrontierSaveData?.statsData,
+                        typeof(FrontierSaveStatsData), icon);
+                    break;
+            }
+
+            StatsBySource[source] = list;
+        }
+    }
+    
     private int NumPages => (ActiveSettings.Count(s => s.Name.ContainsIgnoreCase(_searchValue))-1) / EntriesPerPage + 1;
 
     private List<PlayerDataSetting> ActiveSettings => _category == "All"
         ? Settings.Aggregate(new List<PlayerDataSetting>(), (l, kv) => l.Concat(kv.Value).ToList())
+        : _category == "Stats" && StatsBySource.TryGetValue(_statsSource, out var stats) ? stats
         : Settings[_category];
+
+    private string _statsSource = MainGame;
     
     private readonly PlayerDataSettingDisplay[] _entries = new PlayerDataSettingDisplay[EntriesPerPage];
 
@@ -716,36 +869,53 @@ public class EditPlayerDataMenu : ModGameMenu<ContentBrowser>
 
     public override bool OnMenuOpened(Object data)
     {
+        GetPlayer().Data.perksToggledOn = true;
+        GetPlayer().Data.profilePerkData ??= new ProfilePerkData();
+        InitStats();
+        
         _isOpen = true;
+        _statsSource = MainGame;
 
         if (GetPlayer().OnlineData == null)
         {
-            Settings["Online Modes"].RemoveAll(s => s.Name.StartsWith("CT")); // contested territory doesn't work w/o OnlineData
+            Settings["Badges"].RemoveAll(s => s.Name.StartsWith("CT")); // contested territory doesn't work w/o OnlineData
         }
         
-        GameMenu.GetComponentFromChildrenByName<NK_TextMeshProUGUI>("Title").SetText("Player Data");
+        GameMenu.contentBrowserTab.GetComponentFromChildrenByName<NK_TextMeshProUGUI>("Title").SetText("Player Data");
+        GameMenu.libraryTab.gameObject.SetActive(false);
 
-        RemoveChild("TopBar");
-        RemoveChild("Tabs");
+        RemoveChild("SearchBar");
+        RemoveChild("FlavorDropdown");
         RemoveChild("RefreshBtn");
+        RemoveChild("ButtonsGroup");
+        RemoveChild("AccoladeNexusBtnGroup");
+
         GameMenu.requiresInternetObj.SetActive(false);
 
         GameMenu.previousPageBtn.SetOnClick(() => SetPage((_pageIdx - 1 + NumPages) % NumPages));
         GameMenu.nextPageBtn.SetOnClick(() => SetPage((_pageIdx + 1) % NumPages));
         GameMenu.previousPageBtn.interactable = GameMenu.nextPageBtn.interactable = true;
         
-        var verticalLayoutGroup = GameMenu.scrollRect.content.GetComponent<VerticalLayoutGroup>();
+        // HierarchyPrinter.PrintTree(GameMenu.scrollRect.transform.parent.gameObject);
+        
+        if (GameMenu.scrollRect.content == null) GameMenu.scrollRect.content = GameMenu.gridLayoutGroup;
+        
+        var content = GameMenu.scrollRect.content.gameObject;
+        var gridLayoutGroup = content.GetComponent<GridLayoutGroup>();
+        if (gridLayoutGroup != null) UnityEngine.Object.DestroyImmediate(gridLayoutGroup);
+        var verticalLayoutGroup = content.GetComponent<VerticalLayoutGroup>() ?? content.AddComponent<VerticalLayoutGroup>();
         verticalLayoutGroup.SetPadding(50);
         verticalLayoutGroup.spacing = 50;
         verticalLayoutGroup.childControlWidth = true;
         verticalLayoutGroup.childControlHeight = true;
-        GameMenu.scrollRect.rectTransform.sizeDelta += new Vector2(0, 200);
+        GameMenu.scrollRect.rectTransform.sizeDelta += new Vector2(0, 25);
         GameMenu.scrollRect.rectTransform.localPosition += new Vector3(0, 100, 0);
-        
-        _topArea = GameMenu.GetComponentFromChildrenByName<RectTransform>("Container").gameObject
-            .AddModHelperPanel(new Info("TopArea")
+
+        var bar = GameMenu.gameObject.FindObject("FiltersBar");
+        bar.DestroyAllChildren();
+        _topArea = bar.AddModHelperPanel(new Info("TopArea")
             {
-                Y = -325, Height = 200, Pivot = new Vector2(0.5f, 1),
+                Y = -325, Height = 220, Pivot = new Vector2(0.5f, 1),
                 AnchorMin = new Vector2(0, 1), AnchorMax = new Vector2(1, 1)
             }, layoutAxis: RectTransform.Axis.Horizontal, padding: 50);
 
@@ -821,11 +991,21 @@ public class EditPlayerDataMenu : ModGameMenu<ContentBrowser>
                 }
             });
         })).AddText(new Info("SetAllText", 550, 200), "Set All", 60);
+
+        var statSources = StatsBySource.Keys.ToList();
+        _topArea.AddDropdown(new Info("StatsSource", 550, 200),
+            statSources.ToIl2CppList(), 550, new Action<int>(i =>
+            {
+                _statsSource = statSources[i];
+                SetPage(0);
+            }), VanillaSprites.BlueInsertPanelRound, 52f);
         _topArea.AddPanel(new Info("Special Button Filler", 550, 200));
 
         // for no discernible reason, this defaults to 300
         GameMenu.scrollRect.scrollSensitivity = 50;
         _searchInput.text = _searchValue = "";
+
+        UpdateVisibleEntries();
         
         return false;
     }
@@ -860,7 +1040,10 @@ public class EditPlayerDataMenu : ModGameMenu<ContentBrowser>
         var canAddAll = _category is "Powers" or "Instas" or "Artifacts" or "Skins" or "Heroes" or "Achievements";
         _topArea.GetDescendent<ModHelperButton>("SetAll")?.SetActive(!anyUnlockable && canAddAll);
         
-        _topArea.GetDescendent<ModHelperPanel>("Special Button Filler")?.SetActive(!anyUnlockable && !canAddAll);
+        var isStats = _category is "Stats";
+        _topArea.GetDescendent<ModHelperDropdown>("StatsSource")?.SetActive(isStats);
+
+        _topArea.GetDescendent<ModHelperPanel>("Special Button Filler")?.SetActive(!anyUnlockable && !canAddAll && !isStats);
 
         var settings = ActiveSettings.FindAll(s => s.Name.ContainsIgnoreCase(_searchValue));
         SetPage(_pageIdx, false);
@@ -910,7 +1093,15 @@ public class EditPlayerDataMenu : ModGameMenu<ContentBrowser>
 
     private void RemoveChild(string name)
     {
-        GameMenu.GetComponentFromChildrenByName<RectTransform>(name).gameObject.active = false;
+        var child = GameMenu.GetComponentFromChildrenByName<RectTransform>(name);
+        if (child == null)
+        {
+            ModHelper.Error<EditPlayerData>($"The content browser has no child with the name {name}");
+            return;
+        }
+
+        child.gameObject.active = false;
+
     }
     
     [HarmonyPatch(typeof(TMP_InputField), nameof(TMP_InputField.KeyPressed))]
