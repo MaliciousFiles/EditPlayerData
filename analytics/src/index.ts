@@ -1,3 +1,5 @@
+import { runRollup } from "./rollup";
+
 const MAX_BODY_BYTES = 16 * 1024;
 const MAX_EVENTS_PER_BATCH = 50;
 const MAX_FIELD_LENGTH = 64;
@@ -169,5 +171,14 @@ export default {
     if (pathname === "/health") return json({ ok: true });
 
     return json({ error: "not found" }, 404);
+  },
+
+  async scheduled(controller, env, ctx): Promise<void> {
+    ctx.waitUntil(
+      runRollup(env, new Date(controller.scheduledTime)).catch((e) => {
+        console.error(JSON.stringify({ message: "rollup failed", error: e instanceof Error ? e.message : String(e) }));
+        throw e;
+      }),
+    );
   },
 } satisfies ExportedHandler<Env>;

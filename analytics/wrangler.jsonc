@@ -16,6 +16,22 @@
     { "binding": "EVENTS", "dataset": "editplayerdata_events" }
   ],
 
+  // Overridden in .dev.vars for local tests. Secrets (CF_ACCOUNT_ID, CF_API_TOKEN,
+  // ID_HASH_SECRET) are set with `wrangler secret put`; see .dev.vars.example.
+  "vars": { "CF_API_BASE": "https://api.cloudflare.com" },
+
+  // Long-term rollups. database_id is omitted so `wrangler deploy` provisions it.
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "editplayerdata-analytics",
+      "migrations_dir": "migrations"
+    }
+  ],
+
+  // Daily rollup of Analytics Engine data into D1 (02:15 UTC).
+  "triggers": { "crons": ["15 2 * * *"] },
+
   // Per-IP limit on the public ingest endpoint.
   "ratelimits": [
     {

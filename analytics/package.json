@@ -6,7 +6,9 @@
   "scripts": {
     "dev": "wrangler dev",
     "deploy": "wrangler deploy",
-    "types": "wrangler types",
+    "types": "wrangler types --env-file .dev.vars.example",
+    "migrate:local": "wrangler d1 migrations apply DB --local",
+    "migrate": "wrangler d1 migrations apply DB --remote",
     "typecheck": "tsc --noEmit"
   },
   "devDependencies": {
