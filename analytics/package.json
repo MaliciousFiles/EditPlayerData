@@ -1,0 +1,16 @@
+{
+  "name": "analytics",
+  "version": "1.0.0",
+  "description": "Cloudflare Worker that collects anonymous usage analytics for the EditPlayerData BTD6 mod",
+  "private": true,
+  "scripts": {
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy",
+    "types": "wrangler types",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "typescript": "^6.0.3",
+    "wrangler": "^4"
+  }
+}

@@ -1,0 +1,173 @@
+const MAX_BODY_BYTES = 16 * 1024;
+const MAX_EVENTS_PER_BATCH = 50;
+const MAX_FIELD_LENGTH = 64;
+const MAX_INDEX_BYTES = 96;
+
+const EVENT_NAME_RE = /^[a-z][a-z0-9_]{0,31}$/;
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * One row in the `editplayerdata_events` dataset.
+ *
+ * blob1  event            "launch", "feature", or any other snake_case name the mod sends
+ * blob2  modVersion
+ * blob3  gameVersion
+ * blob4  platform
+ * blob5  installId        launch only; always "" for every other event
+ * blob6  category         optional
+ * blob7  setting          optional (setting name, never its value)
+ * blob8  firstRun         launch only; "1" | "0"
+ * index1 sampling key     installId for launch, else setting name (or event name)
+ */
+
+interface Context {
+  modVersion: string;
+  gameVersion: string;
+  platform: string;
+}
+
+interface AnalyticsEvent {
+  type: string;
+  installId: string;
+  category: string;
+  setting: string;
+  firstRun: boolean;
+}
+
+class ValidationError extends Error {}
+
+const json = (body: unknown, status = 200) => Response.json(body, { status });
+const encoder = new TextEncoder();
+
+function isRecord(v: unknown): v is Record<string, unknown> {
+  return typeof v === "object" && v !== null && !Array.isArray(v);
+}
+
+/** Trim and truncate; non-strings become the fallback. */
+function clean(v: unknown, fallback = ""): string {
+  if (typeof v !== "string") return fallback;
+  const s = v.trim().slice(0, MAX_FIELD_LENGTH);
+  return s.length > 0 ? s : fallback;
+}
+
+/** Index keys are limited to 96 bytes, which multibyte text can exceed. */
+function indexKey(preferred: string, fallback: string): string {
+  return preferred && encoder.encode(preferred).length <= MAX_INDEX_BYTES ? preferred : fallback;
+}
+
+function parseEvent(raw: unknown): AnalyticsEvent {
+  if (!isRecord(raw)) throw new ValidationError("event is not an object");
+
+  const type = clean(raw.type);
+  if (!EVENT_NAME_RE.test(type)) throw new ValidationError("invalid event type");
+
+  const event: AnalyticsEvent = {
+    type,
+    installId: "",
+    category: clean(raw.category),
+    setting: clean(raw.setting),
+    firstRun: false,
+  };
+
+  if (type === "launch") {
+    const installId = clean(raw.installId);
+    if (!UUID_RE.test(installId)) throw new ValidationError("launch has invalid installId");
+
+    event.installId = installId.toLowerCase();
+    event.firstRun = raw.firstRun === true;
+  } else if (type === "feature" && !event.setting) {
+    throw new ValidationError("feature has no setting");
+  }
+
+  return event;
+}
+
+function writeEvent(env: Env, ctx: Context, e: AnalyticsEvent): void {
+  env.EVENTS.writeDataPoint({
+    indexes: [e.type === "launch" ? e.installId : indexKey(e.setting, e.type)],
+    blobs: [
+      e.type,
+      ctx.modVersion,
+      ctx.gameVersion,
+      ctx.platform,
+      e.type === "launch" ? e.installId : "",
+      e.category,
+      e.setting,
+      e.type === "launch" ? (e.firstRun ? "1" : "0") : "",
+    ],
+  });
+}
+
+async function handleIngest(request: Request, env: Env): Promise<Response> {
+  const declared = Number(request.headers.get("content-length") ?? "0");
+  if (declared > MAX_BODY_BYTES) return json({ error: "payload too large" }, 413);
+
+  const ip = request.headers.get("cf-connecting-ip") ?? "unknown";
+  const { success } = await env.INGEST_LIMITER.limit({ key: ip });
+  if (!success) return json({ error: "rate limited" }, 429);
+
+  const text = await request.text();
+  if (text.length > MAX_BODY_BYTES) return json({ error: "payload too large" }, 413);
+
+  try {
+    const body: unknown = JSON.parse(text);
+    if (!isRecord(body)) throw new ValidationError("body must be an object");
+    if (!Array.isArray(body.events) || body.events.length > MAX_EVENTS_PER_BATCH) {
+      throw new ValidationError(`events must be an array of at most ${MAX_EVENTS_PER_BATCH}`);
+    }
+
+    const context = {
+      modVersion: clean(body.modVersion, "unknown"),
+      gameVersion: clean(body.gameVersion, "unknown"),
+      platform: clean(body.platform, "unknown").toLowerCase(),
+    };
+
+    const rejections: string[] = [];
+    let accepted = 0;
+
+    for (const raw of body.events) {
+      try {
+        writeEvent(env, context, parseEvent(raw));
+        accepted++;
+      } catch (e) {
+        if (!(e instanceof ValidationError)) throw e;
+        rejections.push(e.message);
+      }
+    }
+
+    if (rejections.length > 0) {
+      console.warn(
+        JSON.stringify({
+          message: "events rejected",
+          rejected: rejections.length,
+          reasons: [...new Set(rejections)],
+          modVersion: context.modVersion,
+          gameVersion: context.gameVersion,
+          platform: context.platform,
+        }),
+      );
+    }
+    return json({ accepted, rejected: rejections.length });
+  } catch (e) {
+    if (e instanceof ValidationError || e instanceof SyntaxError) {
+      console.warn(JSON.stringify({ message: "batch rejected", reason: e.message }));
+      return json({ error: e.message }, 400);
+    }
+    console.error(JSON.stringify({ message: "ingest failed", error: e instanceof Error ? e.message : String(e) }));
+    return json({ error: "internal error" }, 500);
+  }
+}
+
+export default {
+  async fetch(request, env): Promise<Response> {
+    const { pathname } = new URL(request.url);
+
+    if (pathname === "/v1/events") {
+      if (request.method !== "POST") return json({ error: "method not allowed" }, 405);
+      return handleIngest(request, env);
+    }
+    if (pathname === "/health") return json({ ok: true });
+
+    return json({ error: "not found" }, 404);
+  },
+} satisfies ExportedHandler<Env>;
