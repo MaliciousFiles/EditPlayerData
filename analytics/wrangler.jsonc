@@ -28,6 +28,7 @@
     {
       "binding": "DB",
       "database_name": "editplayerdata-analytics",
+      "database_id": "83b28478-7332-4fdc-ade6-4f9852b39ba5",
       "migrations_dir": "migrations"
     }
   ],
