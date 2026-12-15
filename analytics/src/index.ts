@@ -169,7 +169,6 @@ export default {
       if (request.method !== "POST") return json({ error: "method not allowed" }, 405);
       return handleIngest(request, env);
     }
-    if (pathname === "/health") return json({ ok: true });
 
     if (pathname === "/api/stats") {
       if (request.method !== "GET") return json({ error: "method not allowed" }, 405);
