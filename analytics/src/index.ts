@@ -1,4 +1,5 @@
 import { runRollup } from "./rollup";
+import { getStats } from "./stats";
 
 const MAX_BODY_BYTES = 16 * 1024;
 const MAX_EVENTS_PER_BATCH = 50;
@@ -169,6 +170,14 @@ export default {
       return handleIngest(request, env);
     }
     if (pathname === "/health") return json({ ok: true });
+
+    if (pathname === "/api/stats") {
+      if (request.method !== "GET") return json({ error: "method not allowed" }, 405);
+      const requested = Number(new URL(request.url).searchParams.get("days") ?? "90");
+      const days = Number.isFinite(requested) ? Math.min(Math.max(Math.trunc(requested), 7), 730) : 90;
+      const stats = await getStats(env, days);
+      return Response.json(stats, { headers: { "Cache-Control": "private, max-age=300" } });
+    }
 
     return json({ error: "not found" }, 404);
   },

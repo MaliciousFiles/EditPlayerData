@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <title>EditPlayerData · Analytics</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <main>
+    <header class="top">
+      <div>
+        <h1>EditPlayerData <span>Analytics</span></h1>
+        <p class="sub" id="asof">Loading…</p>
+      </div>
+      <div class="seg" id="range" role="group" aria-label="Time range">
+        <button data-days="30">30d</button>
+        <button data-days="90" class="on">90d</button>
+        <button data-days="180">180d</button>
+        <button data-days="365">1y</button>
+      </div>
+    </header>
+
+    <div id="error" class="notice" hidden></div>
+    <div id="empty" class="notice" hidden>No data yet. The first rollup runs at 02:15 UTC and covers the previous full day.</div>
+
+    <section class="kpis" id="kpis"></section>
+
+    <section class="grid">
+      <article class="card span-8">
+        <div class="card-head"><h2>Active users</h2><p>Unique installs that launched the mod</p></div>
+        <div class="chart tall"><canvas id="c-active"></canvas></div>
+      </article>
+      <article class="card span-4">
+        <div class="card-head"><h2>New vs returning</h2><p>Daily active users by first-seen date</p></div>
+        <div class="chart tall"><canvas id="c-new"></canvas></div>
+      </article>
+
+      <article class="card span-8">
+        <div class="card-head">
+          <h2>Mod version adoption</h2><p>Daily active users by mod version</p>
+          <div class="seg small" id="vmode"><button data-mode="count" class="on">Count</button><button data-mode="share">Share</button></div>
+        </div>
+        <div class="chart tall"><canvas id="c-versions"></canvas></div>
+      </article>
+      <article class="card span-4">
+        <div class="card-head"><h2>Current mod versions</h2><p>Active users, last 7 days</p></div>
+        <div class="chart tall"><canvas id="c-modnow"></canvas></div>
+      </article>
+
+      <article class="card span-12">
+        <div class="card-head"><h2>Weekly cohort retention</h2><p>Share of each signup-week cohort that came back, by weeks since first launch</p></div>
+        <div class="heat-wrap"><table class="heat" id="heat"></table></div>
+      </article>
+
+      <article class="card span-6">
+        <div class="card-head"><h2>Most-used settings</h2><p>Total edits in the selected range</p></div>
+        <div class="chart xtall"><canvas id="c-top"></canvas></div>
+      </article>
+      <article class="card span-6">
+        <div class="card-head"><h2>Top settings over time</h2><p>Daily edits for the five most-used settings</p></div>
+        <div class="chart xtall"><canvas id="c-trend"></canvas></div>
+      </article>
+
+      <article class="card span-4">
+        <div class="card-head"><h2>Usage by category</h2><p>Share of all edits</p></div>
+        <div class="chart"><canvas id="c-cat"></canvas></div>
+      </article>
+      <article class="card span-4">
+        <div class="card-head"><h2>Platform</h2><p>Active users, last 7 days</p></div>
+        <div class="chart"><canvas id="c-platform"></canvas></div>
+      </article>
+      <article class="card span-4">
+        <div class="card-head"><h2>Game version</h2><p>Active users, last 7 days</p></div>
+        <div class="chart"><canvas id="c-game"></canvas></div>
+      </article>
+    </section>
+
+    <footer>Anonymous, install-level data. Rolled up daily (UTC); the latest day shown is the last complete one.</footer>
+  </main>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.6.3/dist/chart.umd.js"
+          integrity="sha384-TX/f1lZ1ZdNiOfK82U+1WdqZ2ROz/gZ1YoyFc8Dpf0ufPTgbFQHjAG1Ef1U5hGGo"
+          crossorigin="anonymous"></script>
+  <script src="/app.js"></script>
+</body>
+</html>

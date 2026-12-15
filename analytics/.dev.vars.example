@@ -1,0 +1,8 @@
+# Copy to .dev.vars for local dev; in production use `wrangler secret put <NAME>`.
+# Account that owns the Analytics Engine dataset
+CF_ACCOUNT_ID=
+# API token with the "Account Analytics: Read" permission
+CF_API_TOKEN=
+# Random string; keys the hash applied to install IDs before they are stored in D1.
+# Changing it breaks continuity of retention data.
+ID_HASH_SECRET=
