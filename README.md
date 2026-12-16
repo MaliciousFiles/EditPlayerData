@@ -10,6 +10,8 @@ A BTD6 mod that allows you to edit various player data, including but not limite
 
 To edit data, go to settings from the main screen and click on the "Player Data" button on the second row!
 
+**NOTE:** This mod collects minimal pseudononymous analytics about which features are used to help support development. You may opt out in the mod menu.
+
 <h1 align="center">Installation</h1>
 <ol>
 <li>Install <a href="https://melonwiki.xyz/#/?id=automated-installation">MelonLoader</a></li>

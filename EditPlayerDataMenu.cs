@@ -208,8 +208,6 @@ public class EditPlayerDataMenu : ModGameMenu<ContentBrowser>
         writer.WriteEndObject();
 
         writer.Dispose();
-        
-        Analytics.TrackFeature("Serialization", "export");
     }
     
     private static ReadOnlySpan<byte> Utf8Bom => new byte[] {0xEF, 0xBB, 0xBF};
@@ -246,8 +244,6 @@ public class EditPlayerDataMenu : ModGameMenu<ContentBrowser>
                 }
             }
         }
-        
-        Analytics.TrackFeature("Serialization", "import");
     }
 
     private static bool _isOpen;
@@ -872,7 +868,7 @@ public class EditPlayerDataMenu : ModGameMenu<ContentBrowser>
             StatsBySource[source] = list;
         }
         
-        foreach (var cat in StatsBySource.Keys) foreach (var s in StatsBySource[cat]) s.Category = cat;
+        foreach (var cat in StatsBySource.Keys) foreach (var s in StatsBySource[cat]) s.Category = $"{cat} Stats";
     }
     
     private int NumPages => (ActiveSettings.Count(s => s.Name.ContainsIgnoreCase(_searchValue))-1) / EntriesPerPage + 1;
@@ -1022,6 +1018,8 @@ public class EditPlayerDataMenu : ModGameMenu<ContentBrowser>
                             {
                                 setting!.Setter(n);
                             }
+                            
+                            Analytics.TrackFeature(_category, "set_all");
                             UpdateVisibleEntries();
                         });
                         break;
@@ -1034,6 +1032,8 @@ public class EditPlayerDataMenu : ModGameMenu<ContentBrowser>
                             {
                                 setting!.SetAll(n);
                             }
+                            
+                            Analytics.TrackFeature(_category, "set_all");
                             UpdateVisibleEntries();
                         });
                         break;
@@ -1046,13 +1046,14 @@ public class EditPlayerDataMenu : ModGameMenu<ContentBrowser>
                             {
                                 setting!.Setter(n);
                             }
+                            
+                            Analytics.TrackFeature(_category, "set_all");
                             UpdateVisibleEntries();
                         });
                         break;
                     }
                 }
             });
-            Analytics.TrackFeature(_category, "set_all");
         })).AddText(new Info("SetAllText", 550, 200), "Set All", 60);
 
         var statSources = StatsBySource.Keys.ToList();
@@ -1065,14 +1066,14 @@ public class EditPlayerDataMenu : ModGameMenu<ContentBrowser>
         _topArea.AddPanel(new Info("Special Button Filler", 550, 200));
         _topArea.AddButton(new Info("Tips", 550, 200), VanillaSprites.PurpleBtnLong, new Action(() => TipsPopup(TipsContext.Button)))
             .AddText(new Info("TipsText", 550, 200), "Tips!", 60);
-        _topArea.AddButton(new Info("Settings", 100, 100), VanillaSprites.GreenBtnSquare, new Action(() =>
+        _topArea.AddButton(new Info("Settings", 200, 200), VanillaSprites.GreenBtnSquare, new Action(() =>
             {
                 PopupScreen.instance.SafelyQueue(screen =>
                 {
                     if (Analytics.Enabled)
                     {
                         screen.ShowPopup(PopupScreen.Placement.inGameCenter, "Analytics",
-                            "I collect minimal pseudononymous analytics that aren't identifiable and can't be traced back to you. It helps me improve the mod for everyone, so I'd appreciate if they stayed on!",
+                            "I collect minimal pseudononymous feature-usage analytics that aren't identifiable and can't be traced back to you. It helps me improve the mod for everyone, so I'd appreciate if they stayed on!",
                             new Action(() =>
                             {
                                 Analytics.Enabled = false;
@@ -1081,15 +1082,14 @@ public class EditPlayerDataMenu : ModGameMenu<ContentBrowser>
                     else
                     {
                         screen.ShowPopup(PopupScreen.Placement.inGameCenter, "Analytics",
-                            "I collect minimal pseudononymous analytics that aren't identifiable and can't be traced back to you. It helps me improve the mod for everyone, so please enable them!",
+                            "I collect minimal pseudononymous feature-usage analytics that aren't identifiable and can't be traced back to you. It helps me improve the mod for everyone, so please enable them!",
                             new Action(() =>
                             {
                                 Analytics.Enabled = true;
                             }), "Enable!", null, "Sorry, no", Popup.TransitionAnim.Scale, PopupScreen.BackGround.Grey);
                     }
                 });
-            }))
-            .AddImage(new Info("TipsText", 100, 100), VanillaSprites.SettingsIconSmall);
+            })).AddImage(new Info("Icon", 100, 100), VanillaSprites.SettingsIcon);
 
         // for no discernible reason, this defaults to 300
         GameMenu.scrollRect.scrollSensitivity = 50;

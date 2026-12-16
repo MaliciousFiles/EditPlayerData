@@ -93,6 +93,7 @@ public abstract class PlayerDataSetting
             new Action(() =>
             {
                 Unlock();
+                TrackAnalytics("unlock");
                 ReloadVisuals?.Invoke();
             }));
         button.AddImage(new Info("UnlockIcon", 120), VanillaSprites.LockIconOpen);
@@ -202,7 +203,7 @@ public abstract class TypedPlayerDataSetting<T> : PlayerDataSetting
     public override void ResetToDefault()
     {
         Setter(_def);
-        TrackAnalytics();
+        TrackAnalytics("reset");
         ReloadVisuals?.Invoke();
     }
 }
@@ -725,7 +726,7 @@ public class MapPlayerDataSetting : PlayerDataSetting
             }
         }
 
-        TrackAnalytics();
+        TrackAnalytics("reset");
         ReloadVisuals?.Invoke();
     }
     
@@ -936,7 +937,7 @@ public class RankPlayerDataSetting : PlayerDataSetting
         _getPlayer().Data.rank.Value = _getPlayer().Data.veteranRank.Value = _getPlayer().Data.xp.Value = _getPlayer().Data.veteranXp.Value = 0;
         _getPlayer().CheckAndCorrectLevelBasedOnPlayerXp();
 
-        TrackAnalytics();
+        TrackAnalytics("reset");
         ReloadVisuals?.Invoke();
     }
 
@@ -1620,7 +1621,7 @@ public class InstaMonkeyPlayerDataSetting : PlayerDataSetting
     {
         _getPlayer().Data.instaTowers[_tower.towerId]?.Clear();
         
-        TrackAnalytics();
+        TrackAnalytics("reset");
         ReloadVisuals?.Invoke();
     }
 
@@ -1900,7 +1901,7 @@ public class SocialSeasonBadgePlayerDataSetting : PlayerDataSetting
         Game.Player.Data.socialSeasonBadgesSequential.Clear();
         Game.Player.Data.championSocialSeasons.Clear();
         
-        TrackAnalytics();
+        TrackAnalytics("reset");
         ReloadVisuals?.Invoke();
     }
 

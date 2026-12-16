@@ -40,6 +40,8 @@ public class EditPlayerData : BloonsTD6Mod
         ModHelper.Log<EditPlayerData>($"EditPlayerData v{ModHelperData.Version} loaded!");
     }
 
+    public override void OnApplicationQuit() => Analytics.Shutdown();
+
     public override void OnMainMenu()
     {
         var path = Path.Join("EditPlayerData", "last_version", "data");
@@ -114,6 +116,8 @@ public class EditPlayerData : BloonsTD6Mod
                                 try
                                 {
                                     EditPlayerDataMenu.DeserializeAllSettings(Path.Join("EditPlayerData", dropdown!.Text.Text.text + ".json"));
+                                    
+                                    Analytics.TrackFeature("Serialization", "import");
                                     SaveProfile();
                                     screen.ShowOkPopup("Settings successfully loaded from file.");
                                 }
@@ -161,6 +165,7 @@ public class EditPlayerData : BloonsTD6Mod
                                 {
                                     file = File.Open(Path.Join("EditPlayerData", title + ".json"), FileMode.Create);
                                     EditPlayerDataMenu.SerializeAllSettings(file);
+                                    Analytics.TrackFeature("Serialization", "export");
                                     var popup = screen.ShowOkPopup("Settings successfully saved:").WaitForCompletion().FindObject("Layout");
                                     
                                     var text = popup.AddModHelperComponent(ModHelperText.Create(new Info("Text",2000, 50),

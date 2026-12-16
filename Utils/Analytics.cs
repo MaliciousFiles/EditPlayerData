@@ -203,6 +203,7 @@ public static class Analytics
                 }
                 if (batch.Count == 0) return;
 
+                Debug.Log($"FLUSHED {batch.Count}");
                 if (!await SendAsync(batch)) return;
             }
         }
@@ -221,11 +222,13 @@ public static class Analytics
     /// </summary>
     public static void Shutdown()
     {
+        Debug.Log("HIT SHUTDOWN");
         try
         {
             _timer?.Dispose();
             _timer = null;
             Task.WhenAll(Task.Run(FlushAsync), _optOutTask ?? Task.CompletedTask).Wait(ShutdownTimeout);
+            Debug.Log("SHUTDOWN DONE");
         }
         catch (Exception e)
         {
