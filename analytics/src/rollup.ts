@@ -20,6 +20,14 @@ interface FeatureRow {
   uses: number | string;
 }
 
+interface ErrorRow {
+  location: string;
+  error: string;
+  stack: string;
+  mod_version: string;
+  sessions: number | string;
+}
+
 interface OptOutRow {
   mod_version: string;
   optouts: number | string;
@@ -30,6 +38,15 @@ async function hashInstallId(id: string, secret: string): Promise<string> {
   const sig = await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(id));
   return [...new Uint8Array(sig)]
     .slice(0, 16)
+    .map((b) => b.toString(16).padStart(2, "0"))
+    .join("");
+}
+
+/** Short content hash used as the key for a stored stack. */
+async function hashStack(stack: string): Promise<string> {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(stack));
+  return [...new Uint8Array(digest)]
+    .slice(0, 8)
     .map((b) => b.toString(16).padStart(2, "0"))
     .join("");
 }
@@ -55,7 +72,7 @@ async function queryAll<T>(env: Env, sql: string): Promise<T[]> {
 export async function rollupDay(
   env: Env,
   day: Date,
-): Promise<{ day: string; activity: number; features: number; optOuts: number }> {
+): Promise<{ day: string; activity: number; features: number; optOuts: number; errors: number }> {
   const fmt = (d: Date) => d.toISOString().slice(0, 19).replace("T", " ");
   const dayKey = day.toISOString().slice(0, 10); // D1 can't bind a Date
   const window = `timestamp >= toDateTime('${fmt(day)}') AND timestamp < toDateTime('${fmt(new Date(day.getTime() + DAY_MS))}')`;
@@ -89,6 +106,24 @@ export async function rollupDay(
      GROUP BY mod_version
      ORDER BY mod_version`,
   );
+
+  const errors = await queryAll<ErrorRow>(
+    env,
+    `SELECT blob6 AS location, blob7 AS error, blob9 AS stack, blob2 AS mod_version,
+            SUM(_sample_interval) AS sessions
+     FROM editplayerdata_events
+     WHERE blob1 = 'error' AND ${window}
+     GROUP BY location, error, stack, mod_version
+     ORDER BY location, error, stack, mod_version`,
+  );
+
+  const upsertError = env.DB.prepare(
+    `INSERT INTO error_daily (day, mod_version, location, error, stack_hash, sessions)
+     VALUES (?, ?, ?, ?, ?, ?)
+     ON CONFLICT (day, mod_version, location, error, stack_hash)
+     DO UPDATE SET sessions = excluded.sessions`,
+  );
+  const insertStack = env.DB.prepare("INSERT OR IGNORE INTO error_stack (stack_hash, stack) VALUES (?, ?)");
 
   const upsertOptOut = env.DB.prepare(
     `INSERT INTO opt_out_daily (day, mod_version, optouts)
@@ -125,11 +160,18 @@ export async function rollupDay(
     statements.push(upsertOptOut.bind(dayKey, r.mod_version, Math.round(Number(r.optouts))));
   }
 
+  for (const r of errors) {
+    // Rows from before stacks existed (or a client that sent none) have an empty stack.
+    const stackHash = r.stack ? await hashStack(r.stack) : "";
+    if (stackHash) statements.push(insertStack.bind(stackHash, r.stack));
+    statements.push(upsertError.bind(dayKey, r.mod_version, r.location, r.error, stackHash, Math.round(Number(r.sessions))));
+  }
+
   for (let i = 0; i < statements.length; i += BATCH_SIZE) {
     await env.DB.batch(statements.slice(i, i + BATCH_SIZE));
   }
 
-  return { day: dayKey, activity: launches.length, features: features.length, optOuts: optOuts.length };
+  return { day: dayKey, activity: launches.length, features: features.length, optOuts: optOuts.length, errors: errors.length };
 }
 
 export async function runRollup(env: Env, now: Date): Promise<void> {

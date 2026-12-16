@@ -1,9 +1,10 @@
 import { runRollup } from "./rollup";
 import { getStats } from "./stats";
 
-const MAX_BODY_BYTES = 16 * 1024;
+const MAX_BODY_BYTES = 64 * 1024;
 const MAX_EVENTS_PER_BATCH = 50;
 const MAX_FIELD_LENGTH = 64;
+const MAX_STACK_LENGTH = 2048;
 const MAX_INDEX_BYTES = 96;
 
 const EVENT_NAME_RE = /^[a-z][a-z0-9_]{0,31}$/;
@@ -20,6 +21,7 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
  * blob6  category         optional
  * blob7  setting          optional (setting name, never its value)
  * blob8  firstRun         launch only; "1" | "0"
+ * blob9  stack            error only; newline-separated "Type.Method" frames, never messages, paths or arguments
  * index1 sampling key     installId for launch, else setting name (or event name)
  */
 
@@ -34,6 +36,7 @@ interface AnalyticsEvent {
   installId: string;
   category: string;
   setting: string;
+  stack: string;
   firstRun: boolean;
 }
 
@@ -47,9 +50,9 @@ function isRecord(v: unknown): v is Record<string, unknown> {
 }
 
 /** Trim and truncate; non-strings become the fallback. */
-function clean(v: unknown, fallback = ""): string {
+function clean(v: unknown, fallback = "", max = MAX_FIELD_LENGTH): string {
   if (typeof v !== "string") return fallback;
-  const s = v.trim().slice(0, MAX_FIELD_LENGTH);
+  const s = v.trim().slice(0, max);
   return s.length > 0 ? s : fallback;
 }
 
@@ -69,6 +72,7 @@ function parseEvent(raw: unknown): AnalyticsEvent {
     installId: "",
     category: clean(raw.category),
     setting: clean(raw.setting),
+    stack: type === "error" ? clean(raw.stack, "", MAX_STACK_LENGTH) : "",
     firstRun: false,
   };
 
@@ -97,6 +101,7 @@ function writeEvent(env: Env, ctx: Context, e: AnalyticsEvent): void {
       e.category,
       e.setting,
       e.type === "launch" ? (e.firstRun ? "1" : "0") : "",
+      e.stack,
     ],
   });
 }

@@ -298,6 +298,89 @@
     hbar("c-optout-ver", [...byVersion].sort((a, b) => cmpVersion(a.name, b.name)), PALETTE[3]);
   }
 
+  function renderErrors(s) {
+    const { daily, byVersion, top, total } = s.errors;
+    $("error-sub").textContent = total
+      ? `${num.format(total)} error reports in this range`
+      : "Error reports from the mod's code, per day";
+
+    const table = $("errors-table");
+    if (!total) {
+      placeholder("c-errors", "No errors in this range");
+      placeholder("c-errors-ver", "No errors in this range");
+      const td = document.createElement("td");
+      td.className = "tbl-empty";
+      td.textContent = "No errors reported in this range.";
+      td.colSpan = 5;
+      table.replaceChildren(document.createElement("tr"));
+      table.firstChild.append(td);
+      return;
+    }
+
+    const labels = s.days.map((d) => d.day);
+    const byDay = new Map(daily.map((r) => [r.day, r.sessions]));
+    draw("c-errors", {
+      type: "bar",
+      data: { labels, datasets: [{ label: "Sessions", data: labels.map((d) => byDay.get(d) ?? 0), backgroundColor: PALETTE[2], borderRadius: 2 }] },
+      options: {
+        scales: baseScales(),
+        plugins: { legend: { display: false }, tooltip: { callbacks: { title: dayTitle } } },
+        datasets: { bar: { barPercentage: 1, categoryPercentage: 0.9 } },
+      },
+    });
+    hbar("c-errors-ver", [...byVersion].sort((a, b) => cmpVersion(a.name, b.name)), PALETTE[2]);
+
+    const cell = (text, cls) => {
+      const td = document.createElement("td");
+      if (cls) td.className = cls;
+      td.textContent = text;
+      return td;
+    };
+    const head = document.createElement("tr");
+    for (const [label, cls] of [["Location", ""], ["Exception", ""], ["Reports", "num"], ["Last seen", ""], ["Versions", ""]]) {
+      const th = document.createElement("th");
+      th.textContent = label;
+      if (cls) th.className = cls;
+      head.append(th);
+    }
+    const rows = top.flatMap((r, i) => {
+      const tr = document.createElement("tr");
+      const loc = cell("");
+      const caret = document.createElement("span");
+      caret.className = "caret";
+      const code = document.createElement("code");
+      code.textContent = r.location;
+      loc.append(caret, code);
+      tr.append(loc, cell(r.error, "err"), cell(num.format(r.sessions), "num"), cell(fmtDay(r.lastSeen)), cell((r.versions ?? "").split(",").sort(cmpVersion).join(", "), "muted"));
+      if (!r.stacks.length) return [tr];
+
+      // The stacks sit in a second row that the first row toggles; the top error starts open.
+      const detail = document.createElement("tr");
+      detail.className = "stacks";
+      const td = document.createElement("td");
+      td.colSpan = 5;
+      for (const s of r.stacks) {
+        const label = document.createElement("div");
+        label.className = "stack-label";
+        label.textContent = `${num.format(s.sessions)} ${s.sessions === 1 ? "report" : "reports"}`;
+        const pre = document.createElement("pre");
+        pre.textContent = s.stack;
+        td.append(label, pre);
+      }
+      detail.append(td);
+
+      const setOpen = (open) => {
+        detail.hidden = !open;
+        caret.textContent = open ? "▾" : "▸";
+      };
+      tr.className = "toggle";
+      tr.addEventListener("click", () => setOpen(detail.hidden));
+      setOpen(i === 0);
+      return [tr, detail];
+    });
+    table.replaceChildren(head, ...rows);
+  }
+
   let current = null;
   function render(s) {
     current = s;
@@ -319,6 +402,7 @@
     doughnut("c-platform", s.distribution.platform);
     doughnut("c-game", s.distribution.game);
     renderOptOuts(s);
+    renderErrors(s);
   }
 
   async function load(days) {

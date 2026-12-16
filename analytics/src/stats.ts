@@ -49,6 +49,21 @@ export interface Stats {
     categories: { category: string; uses: number }[];
     trend: { day: string; setting: string; uses: number }[];
   };
+  errors: {
+    daily: { day: string; sessions: number }[];
+    byVersion: CountRow[];
+    top: {
+      location: string;
+      error: string;
+      sessions: number;
+      lastSeen: string;
+      versions: string;
+      /** The distinct call stacks seen for this error, most frequent first. */
+      stacks: { sessions: number; stack: string }[];
+    }[];
+    /** Error reports in the range (each distinct error and call stack is reported once per session). */
+    total: number;
+  };
   optOuts: {
     daily: { day: string; optouts: number }[];
     byVersion: CountRow[];
@@ -126,6 +141,7 @@ export async function getStats(env: Env, rangeDays: number): Promise<Stats> {
       retention: { cohorts: [], weeks: COHORT_WEEKS },
       features: { top: [], categories: [], trend: [] },
       optOuts: { daily: [], byVersion: [], total: 0, rate: null },
+      errors: { daily: [], byVersion: [], top: [], total: 0 },
       kpis: { dau: 0, wau: 0, mau: 0, stickiness: null, totalInstalls: 0, newUsers: 0, launches: 0, retentionWeek1: null, retentionWeek4: null },
     };
   }
@@ -138,7 +154,7 @@ export async function getStats(env: Env, rangeDays: number): Promise<Stats> {
 
   // `first` is excluded from "new" counts and cohorts: everyone seen on the first
   // tracked day is indistinguishable from an existing user.
-  const [dayRows, newRows, versionRows, mod, game, platform, cohortCells, cohortSizes, installs, top, categories, trend, optOutDaily, optOutVersions, rangeUsers] = await db.batch([
+  const [dayRows, newRows, versionRows, mod, game, platform, cohortCells, cohortSizes, installs, top, categories, trend, optOutDaily, optOutVersions, rangeUsers, errorDaily, errorVersions, errorTop, errorStacks] = await db.batch([
     q(`WITH RECURSIVE d(day) AS (SELECT ?1 UNION ALL SELECT date(day, '+1 day') FROM d WHERE day < ?2)
        SELECT d.day AS day,
          (SELECT COUNT(DISTINCT install_hash) FROM activity WHERE day = d.day) AS dau,
@@ -172,6 +188,13 @@ export async function getStats(env: Env, rangeDays: number): Promise<Stats> {
     q("SELECT day, SUM(optouts) AS optouts FROM opt_out_daily WHERE day >= ?1 GROUP BY day ORDER BY day").bind(start),
     q("SELECT mod_version AS name, SUM(optouts) AS users FROM opt_out_daily WHERE day >= ?1 GROUP BY mod_version ORDER BY users DESC").bind(start),
     q("SELECT COUNT(DISTINCT install_hash) AS n FROM activity WHERE day >= ?1").bind(start),
+    q("SELECT day, SUM(sessions) AS sessions FROM error_daily WHERE day >= ?1 GROUP BY day ORDER BY day").bind(start),
+    q("SELECT mod_version AS name, SUM(sessions) AS users FROM error_daily WHERE day >= ?1 GROUP BY mod_version ORDER BY users DESC").bind(start),
+    q(`SELECT location, error, SUM(sessions) AS sessions, MAX(day) AS lastSeen, group_concat(DISTINCT mod_version) AS versions
+       FROM error_daily WHERE day >= ?1 GROUP BY location, error ORDER BY sessions DESC, lastSeen DESC LIMIT 25`).bind(start),
+    q(`SELECT d.location AS location, d.error AS error, SUM(d.sessions) AS sessions, s.stack AS stack
+       FROM error_daily d JOIN error_stack s ON s.stack_hash = d.stack_hash
+       WHERE d.day >= ?1 GROUP BY d.location, d.error, d.stack_hash ORDER BY sessions DESC LIMIT 200`).bind(start),
   ]);
 
   const days = dayRows.results as unknown as DayRow[];
@@ -179,6 +202,7 @@ export async function getStats(env: Env, rangeDays: number): Promise<Stats> {
   const retention = buildRetention(asOf, cohortSizes.results as unknown as CohortSize[], cohortCells.results as unknown as CohortCell[]);
   const lastDay = days[days.length - 1];
   const optOutDays = optOutDaily.results as unknown as { day: string; optouts: number }[];
+  const errorDays = errorDaily.results as unknown as { day: string; sessions: number }[];
   const optOutTotal = optOutDays.reduce((s, r) => s + r.optouts, 0);
   const activeInRange = ((rangeUsers.results[0] as { n: number } | undefined)?.n) ?? 0;
 
@@ -198,6 +222,18 @@ export async function getStats(env: Env, rangeDays: number): Promise<Stats> {
       top: top.results as unknown as Stats["features"]["top"],
       categories: categories.results as unknown as Stats["features"]["categories"],
       trend: trend.results as unknown as Stats["features"]["trend"],
+    },
+    errors: {
+      daily: errorDays,
+      byVersion: errorVersions.results as unknown as CountRow[],
+      top: (errorTop.results as unknown as Omit<Stats["errors"]["top"][number], "stacks">[]).map((e) => ({
+        ...e,
+        stacks: (errorStacks.results as unknown as { location: string; error: string; sessions: number; stack: string }[])
+          .filter((s) => s.location === e.location && s.error === e.error)
+          .slice(0, 5)
+          .map(({ sessions, stack }) => ({ sessions, stack })),
+      })),
+      total: errorDays.reduce((s, r) => s + r.sessions, 0),
     },
     optOuts: {
       daily: optOutDays,
