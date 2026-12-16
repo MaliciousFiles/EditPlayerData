@@ -39,7 +39,6 @@ public class EditPlayerData : BloonsTD6Mod
         Analytics.TrackLaunch();
         ModHelper.Log<EditPlayerData>($"EditPlayerData v{ModHelperData.Version} loaded!");
     }
-
     public override void OnApplicationQuit() => Analytics.Shutdown();
 
     public override void OnMainMenu()

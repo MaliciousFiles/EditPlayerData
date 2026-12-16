@@ -1180,7 +1180,9 @@ public class EditPlayerDataMenu : ModGameMenu<ContentBrowser>
         var child = GameMenu.GetComponentFromChildrenByName<RectTransform>(name);
         if (child == null)
         {
-            ModHelper.Error<EditPlayerData>($"The content browser has no child with the name {name}");
+            var err = $"The content browser has no child with the name {name}";
+            ModHelper.Error<EditPlayerData>(err);
+            Analytics.TrackError(new Exception(err));
             return;
         }
 
