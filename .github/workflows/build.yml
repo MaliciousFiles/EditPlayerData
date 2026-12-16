@@ -5,7 +5,7 @@ on:
     branches:
       - '*'
     tags:
-      - '*'
+      - 'v*'
 
 env:
   PROJECT_NAME: EditPlayerData
@@ -39,7 +39,7 @@ jobs:
       - name: Extract Latest MelonLoader
         if: env.MELONLOADER_BRANCH == ''
         shell: bash
-        run: unzip MelonLoader.x64.zip -d ${{ env.BLOONSTD6 }}
+        run: Expand-Archive -Path MelonLoader.x64.zip -DestinationPath ${{ env.BLOONSTD6 }} -Force
 
 
       - name: Download Specific MelonLoader
