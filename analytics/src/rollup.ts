@@ -1,7 +1,7 @@
+import { queryAll } from "./ae";
 import { fingerprint, parseReport } from "./errors";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
-const PAGE_SIZE = 5000;
 const BATCH_SIZE = 100;
 // Re-roll recent days each run so a missed run or late data self-heals.
 const LOOKBACK_DAYS = 2;
@@ -42,23 +42,6 @@ async function hashInstallId(id: string, secret: string): Promise<string> {
     .slice(0, 16)
     .map((b) => b.toString(16).padStart(2, "0"))
     .join("");
-}
-
-async function queryAll<T>(env: Env, sql: string): Promise<T[]> {
-  const url = `${env.CF_API_BASE}/client/v4/accounts/${env.CF_ACCOUNT_ID}/analytics_engine/sql`;
-  const rows: T[] = [];
-
-  for (let offset = 0; ; offset += PAGE_SIZE) {
-    const res = await fetch(url, {
-      method: "POST",
-      headers: { Authorization: `Bearer ${env.CF_API_TOKEN}` },
-      body: `${sql} LIMIT ${PAGE_SIZE} OFFSET ${offset} FORMAT JSON`,
-    });
-    if (!res.ok) throw new Error(`Analytics Engine query failed: ${res.status} ${await res.text()}`);
-    const page = (await res.json()) as { data: T[] };
-    rows.push(...page.data);
-    if (page.data.length < PAGE_SIZE) return rows;
-  }
 }
 
 /** Idempotent: upserts mean re-running a day overwrites rather than double counts. */

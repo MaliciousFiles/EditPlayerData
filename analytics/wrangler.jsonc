@@ -42,6 +42,12 @@
       "name": "INGEST_LIMITER",
       "namespace_id": "1001",
       "simple": { "limit": 30, "period": 60 }
+    },
+    // Per-IP limit on /api/live, which queries Analytics Engine on every call.
+    {
+      "name": "LIVE_LIMITER",
+      "namespace_id": "1002",
+      "simple": { "limit": 20, "period": 60 }
     }
   ]
 }

@@ -1,4 +1,5 @@
 import { parseReport, scrub } from "./errors";
+import { getLive } from "./live";
 import { runRollup } from "./rollup";
 import { getStats } from "./stats";
 
@@ -184,12 +185,29 @@ export default {
       return handleIngest(request, env);
     }
 
+    if (pathname === "/api/live") {
+      if (request.method !== "GET") return json({ error: "method not allowed" }, 405);
+
+      // Each call fans out to several Analytics Engine API requests, so keep one client from spending the
+      // token's quota, which the nightly rollup also depends on.
+      const ip = request.headers.get("cf-connecting-ip") ?? "unknown";
+      const { success } = await env.LIVE_LIMITER.limit({ key: ip });
+      if (!success) return json({ error: "rate limited" }, 429);
+
+      try {
+        return Response.json(await getLive(env), { headers: { "Cache-Control": "no-store", "X-Robots-Tag": "noindex" } });
+      } catch (e) {
+        console.error(JSON.stringify({ message: "live query failed", error: e instanceof Error ? e.message : String(e) }));
+        return json({ error: "live data unavailable" }, 502);
+      }
+    }
+
     if (pathname === "/api/stats") {
       if (request.method !== "GET") return json({ error: "method not allowed" }, 405);
       const requested = Number(new URL(request.url).searchParams.get("days") ?? "90");
       const days = Number.isFinite(requested) ? Math.min(Math.max(Math.trunc(requested), 7), 730) : 90;
       const stats = await getStats(env, days);
-      return Response.json(stats, { headers: { "Cache-Control": "private, max-age=300" } });
+      return Response.json(stats, { headers: { "Cache-Control": "private, max-age=300", "X-Robots-Tag": "noindex"  } });
     }
 
     return json({ error: "not found" }, 404);

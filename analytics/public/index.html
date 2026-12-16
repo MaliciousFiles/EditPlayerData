@@ -5,6 +5,9 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex">
   <title>EditPlayerData · Analytics</title>
+  <link rel="icon" type="image/png" sizes="64x64" href="/favicon.png">
+  <link rel="icon" type="image/x-icon" href="/favicon.ico" sizes="32x32">
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png">
   <link rel="stylesheet" href="/style.css">
 </head>
 <body>
@@ -14,13 +17,38 @@
         <h1>EditPlayerData <span>Analytics</span></h1>
         <p class="sub" id="asof">Loading…</p>
       </div>
-      <div class="seg" id="range" role="group" aria-label="Time range">
-        <button data-days="30">30d</button>
-        <button data-days="90" class="on">90d</button>
-        <button data-days="180">180d</button>
-        <button data-days="365">1y</button>
+      <div class="head-actions">
+        <button class="live-btn" id="live-toggle" aria-pressed="false" title="Show events from Analytics Engine that haven't been rolled up yet"><span class="dot"></span>Live</button>
+        <div class="seg" id="range" role="group" aria-label="Time range">
+          <button data-days="30">30d</button>
+          <button data-days="90" class="on">90d</button>
+          <button data-days="180">180d</button>
+          <button data-days="365">1y</button>
+        </div>
       </div>
     </header>
+
+    <section class="card live" id="live" hidden>
+      <div class="card-head">
+        <h2><span class="dot"></span>Live</h2>
+        <p id="live-sub">Today (UTC), straight from Analytics Engine. Not rolled up yet, so the charts below don't include it.</p>
+        <div class="seg small"><button id="live-refresh">Refresh</button></div>
+      </div>
+      <div id="live-error" class="notice err" hidden></div>
+      <div class="live-stats" id="live-stats"></div>
+      <div class="live-cols">
+        <div>
+          <h3>Recent events <small>last 24 hours</small></h3>
+          <div class="tbl-wrap"><table class="tbl" id="live-events"></table></div>
+        </div>
+        <div>
+          <h3>Top settings today</h3>
+          <div id="live-features" class="live-list"></div>
+          <h3>Latest errors</h3>
+          <div id="live-errors" class="live-list"></div>
+        </div>
+      </div>
+    </section>
 
     <div id="error" class="notice" hidden></div>
     <div id="empty" class="notice" hidden>No data yet. The first rollup runs at 02:15 UTC and covers the previous full day.</div>

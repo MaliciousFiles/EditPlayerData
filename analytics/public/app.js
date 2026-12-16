@@ -432,5 +432,120 @@
     if (current && !current.empty) renderVersions(current);
   });
 
+  // ---- Live: events straight from Analytics Engine that the nightly rollup hasn't reached yet ----
+  const LIVE_POLL_MS = 15000;
+  let liveTimer = null;
+
+  const make = (tag, cls, text) => {
+    const el = document.createElement(tag);
+    if (cls) el.className = cls;
+    if (text !== undefined) el.textContent = text;
+    return el;
+  };
+
+  const ago = (iso) => {
+    const s = Math.max(0, Math.round((Date.now() - Date.parse(iso)) / 1000));
+    if (s < 5) return "just now";
+    if (s < 60) return `${s}s ago`;
+    if (s < 3600) return `${Math.floor(s / 60)}m ago`;
+    if (s < 86400) return `${Math.floor(s / 3600)}h ago`;
+    return `${Math.floor(s / 86400)}d ago`;
+  };
+
+  function eventDetail(e) {
+    switch (e.type) {
+      case "launch": return e.firstRun ? "New install" : "Launch";
+      case "feature": return `${e.category} › ${e.setting}`;
+      case "error": return `${e.setting || "Error"} in ${e.category || "unknown"}`;
+      case "opt_out": return "Turned analytics off";
+      default: return [e.category, e.setting].filter(Boolean).join(" › ");
+    }
+  }
+
+  function renderLive(d) {
+    $("live-error").hidden = true;
+    $("live-sub").textContent =
+      `Today (UTC), straight from Analytics Engine, so the charts below don't include it yet. Updated ${new Date().toLocaleTimeString()}` +
+      (d.lastEvent ? ` · last event ${ago(d.lastEvent)}` : " · no events yet today") + ".";
+
+    const t = d.totals;
+    const stats = [["Launches", t.launches], ["Active installs", t.activeInstalls], ["New installs", t.newInstalls], ["Setting edits", t.featureUses], ["Errors", t.errors], ["Opt-outs", t.optOuts]];
+    $("live-stats").replaceChildren(...stats.map(([label, value]) => {
+      const card = make("div", "kpi");
+      card.append(make("div", "label", label), make("div", "value", num.format(value)));
+      return card;
+    }));
+
+    const head = make("tr");
+    for (const label of ["When", "Type", "Version", "Platform", "Detail"]) head.append(make("th", "", label));
+    const rows = d.recent.map((e) => {
+      const tr = make("tr");
+      const type = make("td");
+      type.append(make("span", `badge ${e.type}`, e.type.replace("_", "-")));
+      tr.append(make("td", "muted", ago(e.ts)), type, make("td", "", e.modVersion), make("td", "muted", e.platform), make("td", "", eventDetail(e)));
+      return tr;
+    });
+    if (!rows.length) {
+      const td = make("td", "tbl-empty", "No events in the last 24 hours.");
+      td.colSpan = 5;
+      const tr = make("tr");
+      tr.append(td);
+      rows.push(tr);
+    }
+    $("live-events").replaceChildren(head, ...rows);
+
+    $("live-features").replaceChildren(...(d.topFeatures.length
+      ? d.topFeatures.map((f) => {
+          const row = make("div", "live-row");
+          row.append(make("span", "", `${f.category} › ${f.setting}`), make("span", "", num.format(f.uses)));
+          return row;
+        })
+      : [make("div", "live-empty", "No settings edited today.")]));
+
+    $("live-errors").replaceChildren(...(d.errors.length
+      ? d.errors.map((e) => {
+          const box = make("details");
+          const summary = make("summary");
+          summary.append(make("span", "badge error", "error"), make("span", "", e.error || "Error"), make("code", "muted", e.location), make("span", "when", `${ago(e.ts)} · v${e.modVersion}`));
+          box.append(summary, make("pre", "", e.stack));
+          return box;
+        })
+      : [make("div", "live-empty", "No errors reported.")]));
+  }
+
+  async function loadLive() {
+    try {
+      const res = await fetch("/api/live", { cache: "no-store" });
+      if (!res.ok) throw new Error(res.status === 429 ? "rate limited, wait a moment" : `HTTP ${res.status}`);
+      renderLive(await res.json());
+    } catch (e) {
+      $("live-error").hidden = false;
+      $("live-error").textContent = `Couldn't load live data (${e.message}).`;
+    }
+  }
+
+  function setLive(on) {
+    $("live-toggle").classList.toggle("on", on);
+    $("live-toggle").setAttribute("aria-pressed", String(on));
+    $("live").hidden = !on;
+
+    clearInterval(liveTimer);
+    liveTimer = null;
+    if (on) {
+      loadLive();
+      // No point polling a tab nobody is looking at.
+      liveTimer = setInterval(() => { if (!document.hidden) loadLive(); }, LIVE_POLL_MS);
+    }
+
+    const url = new URL(location.href);
+    if (on) url.searchParams.set("live", "1");
+    else url.searchParams.delete("live");
+    history.replaceState(null, "", url);
+  }
+
+  $("live-toggle").addEventListener("click", () => setLive(!$("live-toggle").classList.contains("on")));
+  $("live-refresh").addEventListener("click", loadLive);
+
   load(90);
+  if (new URLSearchParams(location.search).get("live") === "1") setLive(true);
 })();
