@@ -1,10 +1,12 @@
+import { parseReport, scrub } from "./errors";
 import { runRollup } from "./rollup";
 import { getStats } from "./stats";
 
 const MAX_BODY_BYTES = 64 * 1024;
 const MAX_EVENTS_PER_BATCH = 50;
 const MAX_FIELD_LENGTH = 64;
-const MAX_STACK_LENGTH = 2048;
+const MAX_STACK_LENGTH = 4096;
+const MAX_DERIVED_LENGTH = 200;
 const MAX_INDEX_BYTES = 96;
 
 const EVENT_NAME_RE = /^[a-z][a-z0-9_]{0,31}$/;
@@ -18,10 +20,10 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
  * blob3  gameVersion
  * blob4  platform
  * blob5  installId        launch only; always "" for every other event
- * blob6  category         optional
- * blob7  setting          optional (setting name, never its value)
+ * blob6  category         optional; for errors, derived from the report: the mod method that threw
+ * blob7  setting          optional (setting name, never its value); for errors, the exception type
  * blob8  firstRun         launch only; "1" | "0"
- * blob9  stack            error only; newline-separated "Type.Method" frames, never messages, paths or arguments
+ * blob9  stack            error only; the full report (exception, message, frames), scrubbed of user paths
  * index1 sampling key     installId for launch, else setting name (or event name)
  */
 
@@ -72,7 +74,7 @@ function parseEvent(raw: unknown): AnalyticsEvent {
     installId: "",
     category: clean(raw.category),
     setting: clean(raw.setting),
-    stack: type === "error" ? clean(raw.stack, "", MAX_STACK_LENGTH) : "",
+    stack: type === "error" ? scrub(clean(raw.stack, "", MAX_STACK_LENGTH)) : "",
     firstRun: false,
   };
 
@@ -84,6 +86,13 @@ function parseEvent(raw: unknown): AnalyticsEvent {
     event.firstRun = raw.firstRun === true;
   } else if (type === "feature" && !event.setting) {
     throw new ValidationError("feature has no setting");
+  } else if (type === "error") {
+    if (!event.stack) throw new ValidationError("error has no stack");
+
+    // The exception type and throwing method are read from the report, not trusted from the client.
+    const report = parseReport(event.stack);
+    event.setting = report.error.slice(0, MAX_DERIVED_LENGTH);
+    event.category = report.location.slice(0, MAX_DERIVED_LENGTH);
   }
 
   return event;

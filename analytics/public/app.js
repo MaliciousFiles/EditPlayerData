@@ -362,7 +362,7 @@
       for (const s of r.stacks) {
         const label = document.createElement("div");
         label.className = "stack-label";
-        label.textContent = `${num.format(s.sessions)} ${s.sessions === 1 ? "report" : "reports"}`;
+        label.textContent = `Latest example · ${num.format(s.sessions)} ${s.sessions === 1 ? "report" : "reports"}`;
         const pre = document.createElement("pre");
         pre.textContent = s.stack;
         td.append(label, pre);
