@@ -273,6 +273,31 @@
     });
   }
 
+  function renderOptOuts(s) {
+    const { daily, byVersion, total, rate } = s.optOuts;
+    $("optout-sub").textContent = total
+      ? `${num.format(total)} in this range${rate === null ? "" : ` · ${rate} per 100 active users`}`
+      : "Users who turned analytics off, per day";
+
+    if (!total) {
+      placeholder("c-optout", "No opt-outs in this range");
+      placeholder("c-optout-ver", "No opt-outs in this range");
+      return;
+    }
+    const labels = s.days.map((d) => d.day);
+    const byDay = new Map(daily.map((r) => [r.day, r.optouts]));
+    draw("c-optout", {
+      type: "bar",
+      data: { labels, datasets: [{ label: "Opt-outs", data: labels.map((d) => byDay.get(d) ?? 0), backgroundColor: PALETTE[3], borderRadius: 2 }] },
+      options: {
+        scales: baseScales(),
+        plugins: { legend: { display: false }, tooltip: { callbacks: { title: dayTitle } } },
+        datasets: { bar: { barPercentage: 1, categoryPercentage: 0.9 } },
+      },
+    });
+    hbar("c-optout-ver", [...byVersion].sort((a, b) => cmpVersion(a.name, b.name)), PALETTE[3]);
+  }
+
   let current = null;
   function render(s) {
     current = s;
@@ -293,6 +318,7 @@
     doughnut("c-cat", s.features.categories, (r) => r.category, (r) => r.uses);
     doughnut("c-platform", s.distribution.platform);
     doughnut("c-game", s.distribution.game);
+    renderOptOuts(s);
   }
 
   async function load(days) {

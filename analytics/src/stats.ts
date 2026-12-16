@@ -49,6 +49,13 @@ export interface Stats {
     categories: { category: string; uses: number }[];
     trend: { day: string; setting: string; uses: number }[];
   };
+  optOuts: {
+    daily: { day: string; optouts: number }[];
+    byVersion: CountRow[];
+    total: number;
+    /** Opt-outs per 100 users who launched the mod in the range. */
+    rate: number | null;
+  };
   kpis: {
     dau: number;
     wau: number;
@@ -118,6 +125,7 @@ export async function getStats(env: Env, rangeDays: number): Promise<Stats> {
       distribution: { mod: [], game: [], platform: [] },
       retention: { cohorts: [], weeks: COHORT_WEEKS },
       features: { top: [], categories: [], trend: [] },
+      optOuts: { daily: [], byVersion: [], total: 0, rate: null },
       kpis: { dau: 0, wau: 0, mau: 0, stickiness: null, totalInstalls: 0, newUsers: 0, launches: 0, retentionWeek1: null, retentionWeek4: null },
     };
   }
@@ -130,7 +138,7 @@ export async function getStats(env: Env, rangeDays: number): Promise<Stats> {
 
   // `first` is excluded from "new" counts and cohorts: everyone seen on the first
   // tracked day is indistinguishable from an existing user.
-  const [dayRows, newRows, versionRows, mod, game, platform, cohortCells, cohortSizes, installs, top, categories, trend] = await db.batch([
+  const [dayRows, newRows, versionRows, mod, game, platform, cohortCells, cohortSizes, installs, top, categories, trend, optOutDaily, optOutVersions, rangeUsers] = await db.batch([
     q(`WITH RECURSIVE d(day) AS (SELECT ?1 UNION ALL SELECT date(day, '+1 day') FROM d WHERE day < ?2)
        SELECT d.day AS day,
          (SELECT COUNT(DISTINCT install_hash) FROM activity WHERE day = d.day) AS dau,
@@ -161,12 +169,18 @@ export async function getStats(env: Env, rangeDays: number): Promise<Stats> {
          SELECT category, setting FROM feature_daily WHERE day >= ?1
          GROUP BY category, setting ORDER BY SUM(uses) DESC LIMIT ${TREND_FEATURES})
        GROUP BY day, setting ORDER BY day`).bind(start),
+    q("SELECT day, SUM(optouts) AS optouts FROM opt_out_daily WHERE day >= ?1 GROUP BY day ORDER BY day").bind(start),
+    q("SELECT mod_version AS name, SUM(optouts) AS users FROM opt_out_daily WHERE day >= ?1 GROUP BY mod_version ORDER BY users DESC").bind(start),
+    q("SELECT COUNT(DISTINCT install_hash) AS n FROM activity WHERE day >= ?1").bind(start),
   ]);
 
   const days = dayRows.results as unknown as DayRow[];
   const newUsers = newRows.results as unknown as { day: string; users: number }[];
   const retention = buildRetention(asOf, cohortSizes.results as unknown as CohortSize[], cohortCells.results as unknown as CohortCell[]);
   const lastDay = days[days.length - 1];
+  const optOutDays = optOutDaily.results as unknown as { day: string; optouts: number }[];
+  const optOutTotal = optOutDays.reduce((s, r) => s + r.optouts, 0);
+  const activeInRange = ((rangeUsers.results[0] as { n: number } | undefined)?.n) ?? 0;
 
   return {
     empty: false,
@@ -184,6 +198,12 @@ export async function getStats(env: Env, rangeDays: number): Promise<Stats> {
       top: top.results as unknown as Stats["features"]["top"],
       categories: categories.results as unknown as Stats["features"]["categories"],
       trend: trend.results as unknown as Stats["features"]["trend"],
+    },
+    optOuts: {
+      daily: optOutDays,
+      byVersion: optOutVersions.results as unknown as CountRow[],
+      total: optOutTotal,
+      rate: activeInRange > 0 ? Math.round((optOutTotal / activeInRange) * 1000) / 10 : null,
     },
     kpis: {
       dau: lastDay.dau,

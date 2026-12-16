@@ -75,6 +75,15 @@
         <div class="card-head"><h2>Game version</h2><p>Active users, last 7 days</p></div>
         <div class="chart"><canvas id="c-game"></canvas></div>
       </article>
+
+      <article class="card span-8">
+        <div class="card-head"><h2>Opt-outs</h2><p id="optout-sub">Users who turned analytics off, per day</p></div>
+        <div class="chart"><canvas id="c-optout"></canvas></div>
+      </article>
+      <article class="card span-4">
+        <div class="card-head"><h2>Opt-outs by mod version</h2><p>Version the user was on when they opted out</p></div>
+        <div class="chart"><canvas id="c-optout-ver"></canvas></div>
+      </article>
     </section>
 
     <footer>Anonymous, install-level data. Rolled up daily (UTC); the latest day shown is the last complete one.</footer>

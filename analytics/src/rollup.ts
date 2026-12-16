@@ -20,6 +20,11 @@ interface FeatureRow {
   uses: number | string;
 }
 
+interface OptOutRow {
+  mod_version: string;
+  optouts: number | string;
+}
+
 async function hashInstallId(id: string, secret: string): Promise<string> {
   const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
   const sig = await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(id));
@@ -47,8 +52,12 @@ async function queryAll<T>(env: Env, sql: string): Promise<T[]> {
 }
 
 /** Idempotent: upserts mean re-running a day overwrites rather than double counts. */
-export async function rollupDay(env: Env, day: Date): Promise<{ day: string; activity: number; features: number }> {
+export async function rollupDay(
+  env: Env,
+  day: Date,
+): Promise<{ day: string; activity: number; features: number; optOuts: number }> {
   const fmt = (d: Date) => d.toISOString().slice(0, 19).replace("T", " ");
+  const dayKey = day.toISOString().slice(0, 10); // D1 can't bind a Date
   const window = `timestamp >= toDateTime('${fmt(day)}') AND timestamp < toDateTime('${fmt(new Date(day.getTime() + DAY_MS))}')`;
 
   const launches = await queryAll<LaunchRow>(
@@ -72,6 +81,22 @@ export async function rollupDay(env: Env, day: Date): Promise<{ day: string; act
      ORDER BY category, setting, mod_version`,
   );
 
+  const optOuts = await queryAll<OptOutRow>(
+    env,
+    `SELECT blob2 AS mod_version, SUM(_sample_interval) AS optouts
+     FROM editplayerdata_events
+     WHERE blob1 = 'opt_out' AND ${window}
+     GROUP BY mod_version
+     ORDER BY mod_version`,
+  );
+
+  const upsertOptOut = env.DB.prepare(
+    `INSERT INTO opt_out_daily (day, mod_version, optouts)
+     VALUES (?, ?, ?)
+     ON CONFLICT (day, mod_version)
+     DO UPDATE SET optouts = excluded.optouts`,
+  );
+
   const upsertActivity = env.DB.prepare(
     `INSERT INTO activity (day, install_hash, mod_version, game_version, platform, launches, first_run)
      VALUES (?, ?, ?, ?, ?, ?, ?)
@@ -89,18 +114,22 @@ export async function rollupDay(env: Env, day: Date): Promise<{ day: string; act
   for (const r of launches) {
     const hash = await hashInstallId(r.install_id, env.ID_HASH_SECRET);
     statements.push(
-      upsertActivity.bind(day, hash, r.mod_version, r.game_version, r.platform, Math.round(Number(r.launches)), Number(r.first_runs) > 0 ? 1 : 0),
+      upsertActivity.bind(dayKey, hash, r.mod_version, r.game_version, r.platform, Math.round(Number(r.launches)), Number(r.first_runs) > 0 ? 1 : 0),
     );
   }
   for (const r of features) {
-    statements.push(upsertFeature.bind(day, r.category, r.setting, r.mod_version, Math.round(Number(r.uses))));
+    statements.push(upsertFeature.bind(dayKey, r.category, r.setting, r.mod_version, Math.round(Number(r.uses))));
+  }
+
+  for (const r of optOuts) {
+    statements.push(upsertOptOut.bind(dayKey, r.mod_version, Math.round(Number(r.optouts))));
   }
 
   for (let i = 0; i < statements.length; i += BATCH_SIZE) {
     await env.DB.batch(statements.slice(i, i + BATCH_SIZE));
   }
 
-  return { day: day.toISOString().slice(0, 10), activity: launches.length, features: features.length };
+  return { day: dayKey, activity: launches.length, features: features.length, optOuts: optOuts.length };
 }
 
 export async function runRollup(env: Env, now: Date): Promise<void> {

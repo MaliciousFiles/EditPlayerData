@@ -30,6 +30,11 @@ public static class Analytics
 
     private const string LaunchType = "launch";
     private const string FeatureType = "feature";
+    private const string OptOutType = "opt_out";
+
+    // Contents of the opt_out marker file: "pending" until the opt-out event has been delivered.
+    private const string OptOutPending = "pending";
+    private const string OptOutDelivered = "sent";
 
     // Mirrors the Worker's limits (50 events and 16 KB per request, 64 chars per field).
     private const int MaxBatchSize = 50;
@@ -54,6 +59,8 @@ public static class Analytics
     private static bool optedOut;
     private static bool loggedFailure;
     private static int flushing;
+    private static int optOutSending;
+    private static Task? optOutTask;
 
     private static string installId = "";
     private static bool firstRun;
@@ -74,22 +81,33 @@ public static class Analytics
 
     /// <summary>
     /// Whether events are collected and sent. Persisted as a marker file so the choice survives restarts.
+    /// Switching to false discards anything queued and sends a single, contentless "opt-out" event; if that
+    /// can't be delivered right away (offline, server error), it is retried on the next launch. The install ID
+    /// is deleted on opt-out and never created while opted out; opting back in starts a brand new one.
     /// </summary>
     public static bool Enabled
     {
         get => !optedOut;
         set
         {
+            if (optedOut == !value) return;
             optedOut = !value;
             try
             {
                 Directory.CreateDirectory(AnalyticsDir);
                 if (optedOut)
                 {
-                    File.WriteAllText(OptOutPath, "");
                     lock (Gate) Queue.Clear();
+                    ForgetInstallId();
+                    File.WriteAllText(OptOutPath, OptOutPending);
+                    optOutTask = SendOptOutAsync();
                 }
-                else File.Delete(OptOutPath);
+                else
+                {
+                    File.Delete(OptOutPath);
+                    LoadInstallId();
+                    launchSent = false;
+                }
             }
             catch (Exception e)
             {
@@ -111,10 +129,14 @@ public static class Analytics
         {
             Directory.CreateDirectory(AnalyticsDir);
             optedOut = File.Exists(OptOutPath);
-            LoadInstallId();
+            if (optedOut) ForgetInstallId();
+            else LoadInstallId();
 
             gameVersion = Clean(Application.version, "unknown");
             platform = Application.productName.Contains("Epic", StringComparison.OrdinalIgnoreCase) ? "epic" : "steam";
+
+            // The user opted out in an earlier session but the event never made it out.
+            if (optedOut && File.ReadAllText(OptOutPath).Trim() != OptOutDelivered) optOutTask = SendOptOutAsync();
 
             timer = new Timer(_ => FlushAsync(), null, FlushInterval, FlushInterval);
         }
@@ -129,6 +151,8 @@ public static class Analytics
     /// </summary>
     public static void ResetInstallId()
     {
+        if (optedOut) return;
+
         try
         {
             if (File.Exists(InstallIdPath)) File.Delete(InstallIdPath);
@@ -202,7 +226,7 @@ public static class Analytics
         {
             timer?.Dispose();
             timer = null;
-            Task.Run(FlushAsync).Wait(ShutdownTimeout);
+            Task.WhenAll(Task.Run(FlushAsync), optOutTask ?? Task.CompletedTask).Wait(ShutdownTimeout);
         }
         catch (Exception e)
         {
@@ -226,6 +250,16 @@ public static class Analytics
         File.WriteAllText(InstallIdPath, installId);
     }
 
+    /// <summary>
+    /// Deletes the stored install ID, leaving the user with no identifier at all.
+    /// </summary>
+    private static void ForgetInstallId()
+    {
+        installId = "";
+        firstRun = false;
+        if (File.Exists(InstallIdPath)) File.Delete(InstallIdPath);
+    }
+
     private static void Enqueue(PendingEvent e)
     {
         if (optedOut) return;
@@ -241,27 +275,63 @@ public static class Analytics
         if (count >= AutoFlushThreshold) _ = FlushAsync();
     }
 
-    /// <returns>false if sending failed and the rest of the queue should wait for the next flush</returns>
-    private static async Task<bool> SendAsync(List<PendingEvent> batch)
+    /// <returns>the HTTP status code, or 0 if the request never completed</returns>
+    private static async Task<(int Status, string? Error)> PostAsync(List<PendingEvent> batch)
     {
         try
         {
             using var content = new StringContent(Serialize(batch), Encoding.UTF8, "application/json");
             using var response = await Http.PostAsync(Endpoint, content);
-
-            if (response.IsSuccessStatusCode) return true;
-
-            // The Worker rejected the request itself (bad shape, too large, rate limited); retrying the
-            // same payload won't help, so drop it. Only server errors and rate limiting are worth another try.
-            if ((int) response.StatusCode >= 500 || (int) response.StatusCode == 429) Requeue(batch);
-            LogFailureOnce($"HTTP {(int) response.StatusCode}");
-            return false;
+            return ((int) response.StatusCode, null);
         }
         catch (Exception e)
         {
-            Requeue(batch);
+            return (0, e.Message);
+        }
+    }
+
+    private static bool IsTransient(int status) => status == 0 || status == 429 || status >= 500;
+
+    /// <returns>false if sending failed and the rest of the queue should wait for the next flush</returns>
+    private static async Task<bool> SendAsync(List<PendingEvent> batch)
+    {
+        var (status, error) = await PostAsync(batch);
+        if (status is >= 200 and < 300) return true;
+
+        // A non-transient rejection (bad shape, too large) won't succeed on a retry, so drop the batch.
+        if (IsTransient(status)) Requeue(batch);
+        LogFailureOnce(error ?? $"HTTP {status}");
+        return false;
+    }
+
+    /// <summary>
+    /// Delivers the lone "opt-out" event, which bypasses the opted-out checks everything else obeys.
+    /// Marks it delivered in the opt_out file; a transient failure leaves it pending for the next launch.
+    /// </summary>
+    private static async Task SendOptOutAsync()
+    {
+        if (!IsConfigured || Interlocked.Exchange(ref optOutSending, 1) == 1) return;
+
+        try
+        {
+            var (status, error) = await PostAsync(new List<PendingEvent> { new() { Type = OptOutType } });
+            if (IsTransient(status))
+            {
+                LogFailureOnce(error ?? $"HTTP {status}");
+                return;
+            }
+
+            // Delivered, or permanently rejected; either way there's nothing to retry. Skip the write if the
+            // user has opted back in meanwhile, since that deleted the marker.
+            if (optedOut) File.WriteAllText(OptOutPath, OptOutDelivered);
+        }
+        catch (Exception e)
+        {
             LogFailureOnce(e.Message);
-            return false;
+        }
+        finally
+        {
+            Interlocked.Exchange(ref optOutSending, 0);
         }
     }
 
