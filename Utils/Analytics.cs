@@ -25,7 +25,6 @@ namespace EditPlayerData.Utils;
 /// </summary>
 public static class Analytics
 {
-    // TODO: set to the deployed Worker's URL. While this contains "<", nothing is ever sent.
     private const string Endpoint = "https://epd.malcolmroalson.com/v1/events";
 
     private const string LaunchType = "launch";
@@ -53,21 +52,21 @@ public static class Analytics
     private static readonly object Gate = new();
     private static readonly List<PendingEvent> Queue = new();
 
-    private static Timer? timer;
-    private static bool initialized;
-    private static bool launchSent;
-    private static bool optedOut;
-    private static bool loggedFailure;
-    private static int flushing;
-    private static int optOutSending;
-    private static Task? optOutTask;
+    private static Timer? _timer;
+    private static bool _initialized;
+    private static bool _launchSent;
+    private static bool _optedOut;
+    private static bool _loggedFailure;
+    private static int _flushing;
+    private static int _optOutSending;
+    private static Task? _optOutTask;
 
-    private static string installId = "";
-    private static bool firstRun;
+    private static string _installId = "";
+    private static bool _firstRun;
 
     // Captured on the main thread in Initialize(); Unity's Application API isn't safe from the thread pool.
-    private static string gameVersion = "unknown";
-    private static string platform = "unknown";
+    private static string _gameVersion = "unknown";
+    private static string _platform = "unknown";
 
     private sealed class PendingEvent
     {
@@ -87,26 +86,26 @@ public static class Analytics
     /// </summary>
     public static bool Enabled
     {
-        get => !optedOut;
+        get => !_optedOut;
         set
         {
-            if (optedOut == !value) return;
-            optedOut = !value;
+            if (_optedOut == !value) return;
+            _optedOut = !value;
             try
             {
                 Directory.CreateDirectory(AnalyticsDir);
-                if (optedOut)
+                if (_optedOut)
                 {
                     lock (Gate) Queue.Clear();
                     ForgetInstallId();
                     File.WriteAllText(OptOutPath, OptOutPending);
-                    optOutTask = SendOptOutAsync();
+                    _optOutTask = SendOptOutAsync();
                 }
                 else
                 {
                     File.Delete(OptOutPath);
                     LoadInstallId();
-                    launchSent = false;
+                    _launchSent = false;
                 }
             }
             catch (Exception e)
@@ -122,23 +121,23 @@ public static class Analytics
     /// </summary>
     public static void Initialize()
     {
-        if (initialized) return;
-        initialized = true;
+        if (_initialized) return;
+        _initialized = true;
 
         try
         {
             Directory.CreateDirectory(AnalyticsDir);
-            optedOut = File.Exists(OptOutPath);
-            if (optedOut) ForgetInstallId();
+            _optedOut = File.Exists(OptOutPath);
+            if (_optedOut) ForgetInstallId();
             else LoadInstallId();
 
-            gameVersion = Clean(Application.version, "unknown");
-            platform = Application.productName.Contains("Epic", StringComparison.OrdinalIgnoreCase) ? "epic" : "steam";
+            _gameVersion = Clean(Application.version, "unknown");
+            _platform = Application.productName.Contains("Epic", StringComparison.OrdinalIgnoreCase) ? "epic" : "steam";
 
             // The user opted out in an earlier session but the event never made it out.
-            if (optedOut && File.ReadAllText(OptOutPath).Trim() != OptOutDelivered) optOutTask = SendOptOutAsync();
+            if (_optedOut && File.ReadAllText(OptOutPath).Trim() != OptOutDelivered) _optOutTask = SendOptOutAsync();
 
-            timer = new Timer(_ => FlushAsync(), null, FlushInterval, FlushInterval);
+            _timer = new Timer(o => _ = FlushAsync(), null, FlushInterval, FlushInterval);
         }
         catch (Exception e)
         {
@@ -151,13 +150,13 @@ public static class Analytics
     /// </summary>
     public static void ResetInstallId()
     {
-        if (optedOut) return;
+        if (_optedOut) return;
 
         try
         {
             if (File.Exists(InstallIdPath)) File.Delete(InstallIdPath);
             LoadInstallId();
-            launchSent = false;
+            _launchSent = false;
         }
         catch (Exception e)
         {
@@ -170,9 +169,9 @@ public static class Analytics
     /// </summary>
     public static void TrackLaunch()
     {
-        if (launchSent || string.IsNullOrEmpty(installId)) return;
-        launchSent = true;
-        Enqueue(new PendingEvent { Type = LaunchType, InstallId = installId, FirstRun = firstRun });
+        if (_launchSent || string.IsNullOrEmpty(_installId)) return;
+        _launchSent = true;
+        Enqueue(new PendingEvent { Type = LaunchType, InstallId = _installId, FirstRun = _firstRun });
         _ = FlushAsync();
     }
 
@@ -190,7 +189,7 @@ public static class Analytics
     /// </summary>
     public static async Task FlushAsync()
     {
-        if (optedOut || !IsConfigured || Interlocked.Exchange(ref flushing, 1) == 1) return;
+        if (_optedOut || Interlocked.Exchange(ref _flushing, 1) == 1) return;
 
         try
         {
@@ -213,7 +212,7 @@ public static class Analytics
         }
         finally
         {
-            Interlocked.Exchange(ref flushing, 0);
+            Interlocked.Exchange(ref _flushing, 0);
         }
     }
 
@@ -224,9 +223,9 @@ public static class Analytics
     {
         try
         {
-            timer?.Dispose();
-            timer = null;
-            Task.WhenAll(Task.Run(FlushAsync), optOutTask ?? Task.CompletedTask).Wait(ShutdownTimeout);
+            _timer?.Dispose();
+            _timer = null;
+            Task.WhenAll(Task.Run(FlushAsync), _optOutTask ?? Task.CompletedTask).Wait(ShutdownTimeout);
         }
         catch (Exception e)
         {
@@ -234,20 +233,18 @@ public static class Analytics
         }
     }
 
-    private static bool IsConfigured => !Endpoint.Contains('<');
-
     private static void LoadInstallId()
     {
         if (File.Exists(InstallIdPath) && Guid.TryParse(File.ReadAllText(InstallIdPath).Trim(), out var existing))
         {
-            installId = existing.ToString("D");
-            firstRun = false;
+            _installId = existing.ToString("D");
+            _firstRun = false;
             return;
         }
 
-        installId = Guid.NewGuid().ToString("D");
-        firstRun = true;
-        File.WriteAllText(InstallIdPath, installId);
+        _installId = Guid.NewGuid().ToString("D");
+        _firstRun = true;
+        File.WriteAllText(InstallIdPath, _installId);
     }
 
     /// <summary>
@@ -255,14 +252,14 @@ public static class Analytics
     /// </summary>
     private static void ForgetInstallId()
     {
-        installId = "";
-        firstRun = false;
+        _installId = "";
+        _firstRun = false;
         if (File.Exists(InstallIdPath)) File.Delete(InstallIdPath);
     }
 
     private static void Enqueue(PendingEvent e)
     {
-        if (optedOut) return;
+        if (_optedOut) return;
 
         int count;
         lock (Gate)
@@ -310,7 +307,7 @@ public static class Analytics
     /// </summary>
     private static async Task SendOptOutAsync()
     {
-        if (!IsConfigured || Interlocked.Exchange(ref optOutSending, 1) == 1) return;
+        if (Interlocked.Exchange(ref _optOutSending, 1) == 1) return;
 
         try
         {
@@ -323,7 +320,7 @@ public static class Analytics
 
             // Delivered, or permanently rejected; either way there's nothing to retry. Skip the write if the
             // user has opted back in meanwhile, since that deleted the marker.
-            if (optedOut) File.WriteAllText(OptOutPath, OptOutDelivered);
+            if (_optedOut) File.WriteAllText(OptOutPath, OptOutDelivered);
         }
         catch (Exception e)
         {
@@ -331,7 +328,7 @@ public static class Analytics
         }
         finally
         {
-            Interlocked.Exchange(ref optOutSending, 0);
+            Interlocked.Exchange(ref _optOutSending, 0);
         }
     }
 
@@ -352,8 +349,8 @@ public static class Analytics
         {
             w.WriteStartObject();
             w.WriteString("modVersion", ModHelperData.Version);
-            w.WriteString("gameVersion", gameVersion);
-            w.WriteString("platform", platform);
+            w.WriteString("gameVersion", _gameVersion);
+            w.WriteString("platform", _platform);
             w.WriteStartArray("events");
             foreach (var e in batch)
             {
@@ -386,8 +383,8 @@ public static class Analytics
 
     private static void LogFailureOnce(string reason)
     {
-        if (loggedFailure) return;
-        loggedFailure = true;
+        if (_loggedFailure) return;
+        _loggedFailure = true;
         ModHelper.Log<EditPlayerData>($"Analytics unavailable ({reason}); continuing without it.");
     }
 }

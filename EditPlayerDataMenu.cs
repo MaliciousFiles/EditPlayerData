@@ -56,32 +56,45 @@ public class EditPlayerDataMenu : ModGameMenu<ContentBrowser>
         {
             "General", new List<PlayerDataSetting>
             {
-                new PurchasePlayerDataSetting("Unlocked Double Cash", VanillaSprites.DoubleCashModeShop, "btd6_doublecashmode", LootFrom.iap),
+                new PurchasePlayerDataSetting("Unlocked Double Cash", VanillaSprites.DoubleCashModeShop,
+                    "btd6_doublecashmode", LootFrom.iap),
                 new PurchasePlayerDataSetting("Unlocked Fast Track", VanillaSprites.FastTrackModeIcon,
                     "btd6_fasttrackpack", LootFrom.iap,
                     t => GetPlayer().Data.unlockedFastTrack = t),
-                new PurchasePlayerDataSetting("Unlocked Rogue Legends", VanillaSprites.LegendsBtnFeatureRogue, "btd6_legendsrogue", LootFrom.iap),
-                new PurchasePlayerDataSetting("Unlocked Frontier Legends", VanillaSprites.LegendsBtnFeatureFrontier, "btd6_legendsfrontier", LootFrom.iap),
-                new PurchasePlayerDataSetting("Unlocked Map Editor", VanillaSprites.MapEditorBtn, "btd6_mapeditorsupporter_new", LootFrom.iap,
+                new PurchasePlayerDataSetting("Unlocked Rogue Legends", VanillaSprites.LegendsBtnFeatureRogue,
+                    "btd6_legendsrogue", LootFrom.iap),
+                new PurchasePlayerDataSetting("Unlocked Frontier Legends", VanillaSprites.LegendsBtnFeatureFrontier,
+                    "btd6_legendsfrontier", LootFrom.iap),
+                new PurchasePlayerDataSetting("Unlocked Map Editor", VanillaSprites.MapEditorBtn,
+                    "btd6_mapeditorsupporter_new", LootFrom.iap,
                     t => GetPlayer().Data.hasUnlockedMapEditor = t),
                 new KonFuzePlayerDataSetting("Monkey Money", VanillaSprites.MonkeyMoneyShop, 0,
                     () => GetPlayer().Data.monkeyMoney),
                 new MonkeyKnowledgePlayerDataSetting("Monkey Knowledge", VanillaSprites.KnowledgeIcon, 0,
                     () => GetPlayer().Data.knowledgePoints),
-                new RankPlayerDataSetting(GetPlayer),
-                
+                new RankPlayerDataSetting(GetPlayer).SetReloadAll(),
+                new NumberPlayerDataSetting("XP", VanillaSprites.PlayerXPIcon, 0, RankPlayerDataSetting.GetXpProgress,
+                    RankPlayerDataSetting.SetXpProgress).SetReloadAll(),
+
                 new NumberPlayerDataSetting("Trophies", VanillaSprites.TrophyIcon, 0,
                     () => GetPlayer().Data.trophies.ValueInt,
                     t => GetPlayer().GainTrophies(t - GetPlayer().Data.trophies.ValueInt, "")),
                 new BoolPlayerDataSetting("Unlocked Creator Hub", VanillaSprites.CreatorHubUnlock, false,
                     () => GetPlayer().Data.hasUnlockedCreatorHub, t => GetPlayer().Data.hasUnlockedCreatorHub = t),
                 new NumberPlayerDataSetting("Rogue XP", VanillaSprites.RogueXpShopIconLarge, 0,
-                    () => GetPlayer().Data.legendsData.rogueLegendXp, t => GetPlayer().Data.legendsData.rogueLegendXp = t),
+                    () => GetPlayer().Data.legendsData.rogueLegendXp,
+                    t => GetPlayer().Data.legendsData.rogueLegendXp = t),
                 new NumberPlayerDataSetting("Frontier Bananas", VanillaSprites.FrontierGoldenBananas, 0,
-                    () => FrontierLegendsManager.FrontierSaveData?.Currency ?? 0, t =>
+                    () => FrontierSaveData?.Currency ?? 0, t =>
                     {
-                        if (FrontierLegendsManager.FrontierSaveData is null) return;
-                        FrontierLegendsManager.FrontierSaveData.currency = t;
+                        if (FrontierSaveData is null) return;
+                        FrontierSaveData.currency = t;
+                    }),
+                new NumberPlayerDataSetting("Frontier Lives", VanillaSprites.LivesIcon2, 0,
+                    () => FrontierSaveData?.lives ?? 0, t =>
+                    {
+                        if (FrontierSaveData is null) return;
+                        FrontierSaveData.lives = t;
                     }),
                 new BoolPlayerDataSetting("Unlocked Big Bloons", VanillaSprites.BigBloonModeIcon, false,
                     () => GetPlayer().Data.unlockedBigBloons, t => GetPlayer().Data.unlockedBigBloons = t),
@@ -93,10 +106,11 @@ public class EditPlayerDataMenu : ModGameMenu<ContentBrowser>
                     () => GetPlayer().Data.unlockedBigTowers, t => GetPlayer().Data.unlockedBigTowers = t),
                 new BoolPlayerDataSetting("Unlocked Small Monkeys", VanillaSprites.SmallMonkeysModeIcon, false,
                     () => GetPlayer().Data.unlockedSmallTowers, t => GetPlayer().Data.unlockedSmallTowers = t),
-                
+
                 new NumberPlayerDataSetting("Tower Gift Unlock Pops", VanillaSprites.GiftBoxIcon, 0,
                     () => GetPlayer().Data.towerUnlockProgresses
-                        .TryGetValue(GetPlayer().Data.selectedTowerForUnlockProgression ?? "editplayerdata", out var val)
+                        .TryGetValue(GetPlayer().Data.selectedTowerForUnlockProgression ?? "editplayerdata",
+                            out var val)
                         ? val.ValueInt
                         : 0,
                     t =>
@@ -152,6 +166,25 @@ public class EditPlayerDataMenu : ModGameMenu<ContentBrowser>
         }
     };
 
+    private static FrontierGameSaveData? FrontierSaveData {
+        get
+        {
+            var selected = Game.Player.Data.legendsData.selectedFrontierSave;
+            return selected != null && Game.Player.Data.legendsData.frontierSaves.TryGetValue(selected, out var ret)
+                ? ret
+                : null;
+        }
+    }
+    private static RogueGameSaveData? RogueSaveData {
+        get
+        {
+            var selected = Game.Player.Data.legendsData.selectedRogueSave;
+            return selected != null && Game.Player.Data.legendsData.rogueSaves.TryGetValue(selected, out var ret)
+                ? ret
+                : null;
+        }
+    }
+
     public static void SerializeAllSettings(FileStream file)
     {
         if (GetPlayer().OnlineData == null)
@@ -175,6 +208,8 @@ public class EditPlayerDataMenu : ModGameMenu<ContentBrowser>
         writer.WriteEndObject();
 
         writer.Dispose();
+        
+        Analytics.TrackFeature("Serialization", "export");
     }
     
     private static ReadOnlySpan<byte> Utf8Bom => new byte[] {0xEF, 0xBB, 0xBF};
@@ -211,6 +246,8 @@ public class EditPlayerDataMenu : ModGameMenu<ContentBrowser>
                 }
             }
         }
+        
+        Analytics.TrackFeature("Serialization", "import");
     }
 
     private static bool _isOpen;
@@ -409,17 +446,15 @@ public class EditPlayerDataMenu : ModGameMenu<ContentBrowser>
 
             Settings["Instas"].Add(new InstaMonkeyPlayerDataSetting(tower, GetPlayer));
         }
-
-        InitStats();
         
         foreach (var banner in GameData.Instance.profileBanners.profileBanners)
         {
             var storeItem = GameData.Instance.trophyStoreItems.GetStoreItem(banner.trophyStoreId);
             var name = storeItem?.GetLocalizedShortName() ?? "Default Banner";
-            Settings["Banners"].Add(new ProfilePlayerDataSetting(name + (name.EndsWith(" Banner") ? "" : " Banner"),
+            Settings["Banners"].Add(new BoolPlayerDataSetting(name + (name.EndsWith(" Banner") ? "" : " Banner"),
                 storeItem?.icon.AssetGUID ?? banner.iconSmall.AssetGUID, false,
                 () => data.profileBanner == banner.id,
-                t => data.profileBanner = t ? banner.id : GameData.Instance.profileBanners.defaultBanner.id));
+                t => data.profileBanner = t ? banner.id : GameData.Instance.profileBanners.defaultBanner.id).SetReloadAll());
         }
         foreach (var banner in GameData.Instance.teamsData.teamBanners.profileBanners)
         {
@@ -427,10 +462,10 @@ public class EditPlayerDataMenu : ModGameMenu<ContentBrowser>
             if (storeItem == null) continue; // no default banner for this one
 
             var name = storeItem.GetLocalizedShortName();
-            Settings["Banners"].Add(new ProfilePlayerDataSetting(name + (name.EndsWith(" Banner") ? "" : " Banner"),
+            Settings["Banners"].Add(new BoolPlayerDataSetting(name + (name.EndsWith(" Banner") ? "" : " Banner"),
                 storeItem.icon.AssetGUID, false,
                 () => data.profileBanner == banner.id,
-                t => data.profileBanner = t ? banner.id : GameData.Instance.profileBanners.defaultBanner.id));
+                t => data.profileBanner = t ? banner.id : GameData.Instance.profileBanners.defaultBanner.id).SetReloadAll());
         }
         
         foreach (var list in GameData.Instance.artifactsData.artifactModelsByType.Values())
@@ -440,17 +475,9 @@ public class EditPlayerDataMenu : ModGameMenu<ContentBrowser>
             }
         }
 
-        foreach (var perk in GameData.Instance.perkData.perkDatas.Values())
+        foreach (var (id, perk) in GameData.Instance.perkData.perkDatas.Entries())
         {
-            Settings["Perks"].Add(new BoolPlayerDataSetting(perk.model.title, perk.model.icon.AssetGUID, false,
-                () => GetPlayer().Data.profilePerkData.activePerks.Contains(perk.model.title),
-                    t =>
-                    {
-                        GetPlayer().SetPerkActive(perk.model.title, t);
-                        GetPlayer().Data.profilePerkData.activePerks.AddIfNotPresent(perk.model.title);
-                    })
-                .Unlockable(() => !GetPlayer().Data.profilePerkData.unlockedPerks.Contains(perk.model.title),
-                    () => GetPlayer().AddSocialSeasonPerk(perk.model.title)));
+            Settings["Perks"].Add(new PerkPlayerDataSetting(id, perk.model));
         }
 
         Settings["Badges"].Add(new NumberPlayerDataSetting("Odyssey Stars", VanillaSprites.OdysseyStarIcon, 0,
@@ -604,6 +631,8 @@ public class EditPlayerDataMenu : ModGameMenu<ContentBrowser>
                     GetPlayer().GetCtLeaderboardBadges(true)[(int)leaderboard].Value = t;
                 }));
         }
+
+        foreach (var cat in Settings.Keys) foreach (var s in Settings[cat]) s.Category = cat;
     }
 
     private const string MainGame = "Main Game";
@@ -807,6 +836,7 @@ public class EditPlayerDataMenu : ModGameMenu<ContentBrowser>
             })));
     }
 
+    // run when menu opened!
     private static void InitStats()
     {
         StatsBySource[MainGame].RemoveAll(s => s is ReflectedKonFuzePlayerDataSetting);
@@ -832,17 +862,17 @@ public class EditPlayerDataMenu : ModGameMenu<ContentBrowser>
             switch (legend)
             {
                 case LegendType.Rogue:
-                    AddLegendsSaveStats(list, source, ()=>RogueLegendsManager.instance?.RogueSaveData?.totalCampaignStats,
-                        typeof(RogueCampaignStats), icon);
+                    if (RogueSaveData != null) AddLegendsSaveStats(list, source, ()=>RogueSaveData.totalCampaignStats, typeof(RogueCampaignStats), icon);
                     break;
                 case LegendType.Frontier:
-                    AddLegendsSaveStats(list, source, ()=>FrontierLegendsManager.FrontierSaveData?.statsData,
-                        typeof(FrontierSaveStatsData), icon);
+                    if (FrontierSaveData != null) AddLegendsSaveStats(list, source, ()=>FrontierSaveData.statsData, typeof(FrontierSaveStatsData), icon);
                     break;
             }
 
             StatsBySource[source] = list;
         }
+        
+        foreach (var cat in StatsBySource.Keys) foreach (var s in StatsBySource[cat]) s.Category = cat;
     }
     
     private int NumPages => (ActiveSettings.Count(s => s.Name.ContainsIgnoreCase(_searchValue))-1) / EntriesPerPage + 1;
@@ -974,6 +1004,8 @@ public class EditPlayerDataMenu : ModGameMenu<ContentBrowser>
         _topArea.AddButton(new Info("UnlockAll", 550, 200), VanillaSprites.GreenBtnLong, new Action(() =>
         {
             ActiveSettings.ForEach(s=>s.Unlock());
+            
+            Analytics.TrackFeature(_category, "unlock_all");
             UpdateVisibleEntries();
         })).AddText(new Info("UnlockAllText", 550, 200), "Unlock All", 60);
         _topArea.AddButton(new Info("SetAll", 550, 200), VanillaSprites.GreenBtnLong, new Action(() =>
@@ -1006,7 +1038,7 @@ public class EditPlayerDataMenu : ModGameMenu<ContentBrowser>
                         });
                         break;
                     }
-                    case "Artifacts" or "Achievements" or "Skins" or "Heroes":
+                    case "Artifacts" or "Achievements" or "Skins" or "Heroes" or "Perks":
                     {
                         BoolPlayerDataSetting.ShowPopup(screen, false, n =>
                         {
@@ -1020,6 +1052,7 @@ public class EditPlayerDataMenu : ModGameMenu<ContentBrowser>
                     }
                 }
             });
+            Analytics.TrackFeature(_category, "set_all");
         })).AddText(new Info("SetAllText", 550, 200), "Set All", 60);
 
         var statSources = StatsBySource.Keys.ToList();
@@ -1032,6 +1065,31 @@ public class EditPlayerDataMenu : ModGameMenu<ContentBrowser>
         _topArea.AddPanel(new Info("Special Button Filler", 550, 200));
         _topArea.AddButton(new Info("Tips", 550, 200), VanillaSprites.PurpleBtnLong, new Action(() => TipsPopup(TipsContext.Button)))
             .AddText(new Info("TipsText", 550, 200), "Tips!", 60);
+        _topArea.AddButton(new Info("Settings", 100, 100), VanillaSprites.GreenBtnSquare, new Action(() =>
+            {
+                PopupScreen.instance.SafelyQueue(screen =>
+                {
+                    if (Analytics.Enabled)
+                    {
+                        screen.ShowPopup(PopupScreen.Placement.inGameCenter, "Analytics",
+                            "I collect minimal pseudononymous analytics that aren't identifiable and can't be traced back to you. It helps me improve the mod for everyone, so I'd appreciate if they stayed on!",
+                            new Action(() =>
+                            {
+                                Analytics.Enabled = false;
+                            }), "Sorry, no", null, "Okay!", Popup.TransitionAnim.Scale, PopupScreen.BackGround.Grey);
+                    }
+                    else
+                    {
+                        screen.ShowPopup(PopupScreen.Placement.inGameCenter, "Analytics",
+                            "I collect minimal pseudononymous analytics that aren't identifiable and can't be traced back to you. It helps me improve the mod for everyone, so please enable them!",
+                            new Action(() =>
+                            {
+                                Analytics.Enabled = true;
+                            }), "Enable!", null, "Sorry, no", Popup.TransitionAnim.Scale, PopupScreen.BackGround.Grey);
+                    }
+                });
+            }))
+            .AddImage(new Info("TipsText", 100, 100), VanillaSprites.SettingsIconSmall);
 
         // for no discernible reason, this defaults to 300
         GameMenu.scrollRect.scrollSensitivity = 50;
@@ -1069,7 +1127,7 @@ public class EditPlayerDataMenu : ModGameMenu<ContentBrowser>
         var anyUnlockable = ActiveSettings.Any(s => !s.IsUnlocked());
         _topArea.GetDescendent<ModHelperButton>("UnlockAll")?.SetActive(anyUnlockable);
 
-        var canAddAll = _category is "Powers" or "Instas" or "Artifacts" or "Skins" or "Heroes" or "Achievements";
+        var canAddAll = _category is "Powers" or "Instas" or "Artifacts" or "Skins" or "Heroes" or "Achievements" or "Perks";
         _topArea.GetDescendent<ModHelperButton>("SetAll")?.SetActive(!anyUnlockable && canAddAll);
         
         var isStats = _category is "Stats";
@@ -1091,15 +1149,9 @@ public class EditPlayerDataMenu : ModGameMenu<ContentBrowser>
             }
             else
             {
-                if (settings[idx].GetType() == typeof(MapPlayerDataSetting))
-                {
-                    ((MapPlayerDataSetting) settings[idx]).ReloadAllVisuals = UpdateVisibleEntries;
-                }
+                if (settings[idx].GetType() == typeof(MapPlayerDataSetting)) ((MapPlayerDataSetting) settings[idx]).ReloadAllVisuals = UpdateVisibleEntries;
                 entry.SetSetting(settings[idx]);
-                if (settings[idx].GetType() == typeof(ProfilePlayerDataSetting))
-                {
-                    settings[idx].ReloadVisuals = UpdateVisibleEntries; // needs to reload all visible
-                }
+                if (settings[idx].NeedsReloadAll) settings[idx].ReloadVisuals = UpdateVisibleEntries;
                 entry.SetActive(true);
             }
         }

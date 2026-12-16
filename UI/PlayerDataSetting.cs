@@ -3,7 +3,6 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Text.Json;
 using System.Text.RegularExpressions;
-using BTD_Mod_Helper;
 using BTD_Mod_Helper.Api;
 using BTD_Mod_Helper.Api.Components;
 using BTD_Mod_Helper.Api.Enums;
@@ -12,28 +11,22 @@ using EditPlayerData.Utils;
 using HarmonyLib;
 using Il2Cpp;
 using Il2CppAssets.Scripts.Data;
-using Il2CppAssets.Scripts.Data.Feats;
-using Il2CppAssets.Scripts.Data.Legends;
 using Il2CppAssets.Scripts.Data.MapSets;
 using Il2CppAssets.Scripts.Data.Skins;
-using Il2CppAssets.Scripts.Data.Store;
+using Il2CppAssets.Scripts.Data.SocialSeasons;
 using Il2CppAssets.Scripts.Models.Artifacts;
 using Il2CppAssets.Scripts.Models.Powers;
 using Il2CppAssets.Scripts.Models.Profile;
 using Il2CppAssets.Scripts.Models.Store;
 using Il2CppAssets.Scripts.Models.Store.Loot;
-using Il2CppAssets.Scripts.Models.Towers.Upgrades;
 using Il2CppAssets.Scripts.Models.TowerSets;
 using Il2CppAssets.Scripts.Unity;
 using Il2CppAssets.Scripts.Unity.Player;
-using Il2CppAssets.Scripts.Unity.UI_New.ChallengeEditor;
 using Il2CppAssets.Scripts.Unity.UI_New.Popups;
 using Il2CppAssets.Scripts.Utils;
 using Il2CppInterop.Runtime;
 using Il2CppInterop.Runtime.InteropTypes.Arrays;
-using Il2CppNinjaKiwi.Common;
 using Il2CppNinjaKiwi.Localization;
-using Il2CppSystem.Reflection;
 using Il2CppTMPro;
 using UnityEngine;
 using UnityEngine.InputSystem;
@@ -50,10 +43,22 @@ public abstract class PlayerDataSetting
     public readonly string Name;
     protected readonly string Icon;
 
+    public string Category
+    {
+        private get;
+        set;
+    }
+
     public Action? ReloadVisuals
     {
         protected get;
         set;
+    }
+    public bool NeedsReloadAll { get; private set; }
+    public PlayerDataSetting SetReloadAll()
+    {
+        NeedsReloadAll = true;
+        return this;
     }
     
     private bool _unlockable;
@@ -67,8 +72,11 @@ public abstract class PlayerDataSetting
         _name = name;
         _icon = icon;
         Name = name;
+        Category = "unset";
         Icon = icon;
     }
+
+    protected void TrackAnalytics(string? button = null) => Analytics.TrackFeature(Category, Name+(button != null ? $"-{button}" : ""));
 
     public ModHelperButton GetEditButton()
     {
@@ -194,6 +202,7 @@ public abstract class TypedPlayerDataSetting<T> : PlayerDataSetting
     public override void ResetToDefault()
     {
         Setter(_def);
+        TrackAnalytics();
         ReloadVisuals?.Invoke();
     }
 }
@@ -216,6 +225,7 @@ public class NumberPlayerDataSetting : TypedPlayerDataSetting<int>
         ShowPopup(screen, Getter(), n =>
         {
             Setter(n);
+            TrackAnalytics();
             ReloadVisuals?.Invoke();
         });
     }
@@ -302,6 +312,7 @@ public class BoolPlayerDataSetting : TypedPlayerDataSetting<bool>
         ShowPopup(screen, Getter(), value =>
         {
             Setter(value);
+            TrackAnalytics();
             ReloadVisuals?.Invoke();
         });
     }
@@ -432,8 +443,8 @@ public class MapPlayerDataSetting : PlayerDataSetting
 
     public Action? ReloadAllVisuals
     {
-        set;
         private get;
+        set;
     }
 
     public override ModHelperImage GetIcon()
@@ -510,6 +521,7 @@ public class MapPlayerDataSetting : PlayerDataSetting
                     }
                 }
 
+                TrackAnalytics();
                 ReloadAllVisuals?.Invoke();
             }), "Ok", new Action(() => { Keyboard.current.remove_onTextInput(tabListener!); }), "Cancel",
             Popup.TransitionAnim.Scale, PopupScreen.BackGround.Grey).WaitForCompletion().FindObject("Layout");
@@ -713,6 +725,7 @@ public class MapPlayerDataSetting : PlayerDataSetting
             }
         }
 
+        TrackAnalytics();
         ReloadVisuals?.Invoke();
     }
     
@@ -850,72 +863,90 @@ public class RankPlayerDataSetting : PlayerDataSetting
         }, _getPlayer().Data.rank.ValueInt == GameData.Instance.rankInfo.GetMaxRank() ? VanillaSprites.VeteranXPIcon : VanillaSprites.PlayerXPIcon);        
     }
 
+    public static int GetXpProgress()
+    {
+        var rankInfo = GameData.Instance.rankInfo;
+
+        var border = rankInfo.GetRankInfo(rankInfo.GetMaxRank() - 1).totalXpNeeded;
+        return (int) (Game.Player.Data.xp.ValueInt < border
+            ? Game.Player.Data.xp.ValueLong - rankInfo.GetRankInfo(Game.Player.Data.rank.ValueInt - 1).totalXpNeeded
+            : Game.Player.Data.veteranXp.ValueLong % rankInfo.xpNeededPerVeteranRank);
+    }
+
+    public static void SetXpProgress(int t)
+    {
+        var rankInfo = GameData.Instance.rankInfo;
+
+        var border = rankInfo.GetRankInfo(rankInfo.GetMaxRank() - 1).totalXpNeeded;
+        if (Game.Player.Data.xp.ValueLong < border)
+        {
+            var raw = rankInfo.GetRankInfo(Game.Player.Data.rank.ValueInt-1).totalXpNeeded + t;
+            var xp = Math.Min(raw, border);
+            var veteran = Math.Max(raw-border, 0);
+            Game.Player.Data.xp.Value = xp;
+            Game.Player.Data.veteranXp.Value += veteran;
+        }
+        else
+        {
+            Game.Player.Data.veteranXp.Value = (long)(Game.Player.Data.veteranXp.ValueLong/rankInfo.xpNeededPerVeteranRank)*rankInfo.xpNeededPerVeteranRank + t;
+        }
+
+        var xpCounter = Game.Player.Data.xp.ValueLong;
+        var rank = 1;
+        do xpCounter -= rankInfo.GetXpDiffForRankFromPrev(rank);
+        while (xpCounter >= 0 && ++rank < rankInfo.GetMaxRank());
+
+        Game.Player.Data.rank = rank;
+        Game.Player.Data.veteranRank.Value = rank == rankInfo.GetMaxRank() ? 1 + (long)(Game.Player.Data.veteranXp.ValueLong / rankInfo.xpNeededPerVeteranRank) : 0;
+    }
+    
+    private void SetValue(int n)
+    {
+        _getPlayer().Data.seenVeteranRankInfo = true;
+                
+        var rankInfo = GameData.Instance.rankInfo;
+
+        var rank = Math.Min(n, rankInfo.GetMaxRank());
+        var veteranRank = Math.Max(n - rankInfo.GetMaxRank(), 0);
+
+        var xp = n < GetRawValue() ? 0 : GetXpProgress();
+        
+        _getPlayer().Data.rank.Value = rank;
+        _getPlayer().Data.veteranRank.Value = rank == rankInfo.GetMaxRank() ? veteranRank + 1 : 0;
+        
+        _getPlayer().Data.xp.Value = rankInfo.GetRankInfo(rank-1).totalXpNeeded + xp;
+        _getPlayer().Data.veteranXp.Value = (long) veteranRank * rankInfo.xpNeededPerVeteranRank + xp;
+    }
+
+    private int GetRawValue() => _getPlayer().Data.rank.ValueInt + (_getPlayer().Data.rank.ValueInt == GameData.Instance.rankInfo.GetMaxRank() ? _getPlayer().Data.veteranRank.ValueInt - 1 : 0);
+
     protected override void ShowEditValuePopup(PopupScreen screen)
     {
-        screen.ShowSetValuePopup("Edit Value", "The new value to set.\nRanks above 170 will be converted to veteran ranks.",
+        screen.ShowSetValuePopup("Edit Value", $"The new value to set.\nRanks above {GameData.Instance.rankInfo.GetMaxRank()} will be converted to veteran ranks.",
             new Action<int>(n =>
             {
-                _getPlayer().Data.seenVeteranRankInfo = true;
-                
-                var rankInfo = GameData.Instance.rankInfo;
-
-                var rank = Math.Min(n, rankInfo.GetMaxRank());
-                var veteranRank = Math.Max(n - rankInfo.GetMaxRank(), 0);
-
-                _getPlayer().Data.rank.Value = rank;
-                _getPlayer().Data.veteranRank.Value = rank == rankInfo.GetMaxRank() ? veteranRank + 1 : 0;
-                
-                _getPlayer().Data.xp.Value = rankInfo.GetRankInfo(rank-1).totalXpNeeded;
-                _getPlayer().Data.veteranXp.Value = (long) veteranRank * rankInfo.xpNeededPerVeteranRank;
-                
+                SetValue(n);
+                TrackAnalytics();
                 ReloadVisuals?.Invoke();
-            }), _getPlayer().Data.rank.ValueInt + (_getPlayer().Data.rank.ValueInt == GameData.Instance.rankInfo.GetMaxRank() ? _getPlayer().Data.veteranRank.ValueInt-1 : 0));
+            }), GetRawValue());
     }
 
     public override void ResetToDefault()
     {
-        _getPlayer().Data.xp.Value = _getPlayer().Data.veteranXp.Value = 0;
+        _getPlayer().Data.rank.Value = _getPlayer().Data.veteranRank.Value = _getPlayer().Data.xp.Value = _getPlayer().Data.veteranXp.Value = 0;
         _getPlayer().CheckAndCorrectLevelBasedOnPlayerXp();
 
+        TrackAnalytics();
         ReloadVisuals?.Invoke();
     }
 
     protected override void SerializeSelf(Utf8JsonWriter writer)
     {
-        writer.WriteStartObject();
-        writer.WriteNumber("rank", _getPlayer().Data.rank.ValueInt);
-        writer.WriteNumber("veteranRank", _getPlayer().Data.veteranRank.ValueInt);
-        writer.WriteEndObject();
+        writer.WriteNumberValue(GetRawValue());
     }
     protected override void DeserializeSelf(ref Utf8JsonReader reader)
     {
-        var rankInfo = GameData.Instance.rankInfo;
-
-        var rank = 0;
-        var veteranRank = 0;
-        for (var i = 0; i < 2; i++)
-        {
-            reader.Read();
-            switch (reader.GetString())
-            {
-                case "rank":
-                    reader.Read();
-                    rank = reader.GetInt32();
-                    break;
-                case "veteranRank":
-                    reader.Read();
-                    veteranRank = reader.GetInt32();
-                    break;
-            }
-        }
-        
-        _getPlayer().Data.rank.Value = rank;
-        _getPlayer().Data.veteranRank.Value = veteranRank;
-                
-        _getPlayer().Data.xp.Value = rankInfo.GetRankInfo(rank-1).totalXpNeeded;
-        _getPlayer().Data.veteranXp.Value = (long) (veteranRank-1) * rankInfo.xpNeededPerVeteranRank;
-
-        reader.Read();
+        SetValue(reader.GetInt32());
     }
 }
 
@@ -959,6 +990,7 @@ public class HeroPlayerDataSetting : BoolPlayerDataSetting
                     NumberPlayerDataSetting.ShowPopup(screen, Get()?.ValueInt ?? 0, t =>
                     {
                         GetOrCreate().Value = t;
+                        TrackAnalytics("stats");
                     }, "Times Placed");
                 })
             )).AddText(new Info("Text", 300, 100), "Edit Stats", 40);
@@ -1112,6 +1144,7 @@ public class TowerPlayerDataSetting : NumberPlayerDataSetting
                         _getPlayer().Data.acquiredUpgrades.Add(upgrade);
                     }
 
+                    TrackAnalytics("unlock_upgrades");
                     ReloadVisuals?.Invoke();
                 })).AddText(new Info("Text", 300, 100), "Unlock All Upgrades", 40);
         }
@@ -1140,6 +1173,8 @@ public class TowerPlayerDataSetting : NumberPlayerDataSetting
 
                                 SetProp(stats, prop, value);
                             }
+                            
+                            TrackAnalytics("stats");
                         }), "Ok", new Action(() => { Keyboard.current.remove_onTextInput(tabListener!); }), "Cancel",
                         Popup.TransitionAnim.Scale, PopupScreen.BackGround.Grey).WaitForCompletion().FindObject("Layout");
                     
@@ -1328,8 +1363,10 @@ public class MonkeyKnowledgePlayerDataSetting : KonFuzePlayerDataSetting
                     foreach (var knowledge in Game.instance.model.allKnowledge)
                     {
                         Game.Player.Data.acquiredKnowledge.Add(knowledge.name);
+                        Game.Player.Data.paidForKnowledge.Add(knowledge.name);
                     }
 
+                    TrackAnalytics("unlock_all");
                     ReloadVisuals?.Invoke();
                 }))
             .AddText(new Info("Text", 300, 100), "Unlock All", 45);
@@ -1340,7 +1377,14 @@ public class MonkeyKnowledgePlayerDataSetting : KonFuzePlayerDataSetting
         
         return panel;
     }
-    
+
+    public override void ResetToDefault()
+    {
+        Game.Player.Data.acquiredKnowledge.Clear();
+        Game.Player.Data.paidForKnowledge.Clear();
+        base.ResetToDefault();
+    }
+
     protected override void SerializeSelf(Utf8JsonWriter writer)
     {
         writer.WriteStartObject();
@@ -1431,12 +1475,6 @@ public class InstaMonkeyPlayerDataSetting : PlayerDataSetting
 
         ReloadVisuals?.Invoke();
     }
-    public void AddAll(int n)
-    {
-        foreach (var tiers in TierSet) _getPlayer().GetInstaTower(_tower.towerId, tiers).Quantity += n;                    
-
-        ReloadVisuals?.Invoke();
-    }
     
     protected override ModHelperComponent GetValue()
     {
@@ -1448,7 +1486,13 @@ public class InstaMonkeyPlayerDataSetting : PlayerDataSetting
             new Action(() =>
             {
                 PopupScreen.instance.ShowSetValuePopup("Amount to Add", "Input the number of instas to add of each type.",
-                    new Action<int>(AddAll), 1);
+                    new Action<int>(n =>
+                    {
+                        foreach (var tiers in TierSet) _getPlayer().GetInstaTower(_tower.towerId, tiers).Quantity += n;                    
+
+                        TrackAnalytics("add_all");
+                        ReloadVisuals?.Invoke();
+                    }), 1);
             })).AddText(new Info("Text", 300, 100), "Add All", 45);
 
         
@@ -1483,6 +1527,7 @@ public class InstaMonkeyPlayerDataSetting : PlayerDataSetting
                 towers.RemoveAll(t => t.Quantity == 0);
                 _getPlayer().Data.instaTowers[_tower.towerId] = towers.ToIl2CppList();
                 
+                TrackAnalytics();
                 ReloadVisuals?.Invoke();
             }), "Ok", new Action(() =>
             {
@@ -1574,6 +1619,8 @@ public class InstaMonkeyPlayerDataSetting : PlayerDataSetting
     public override void ResetToDefault()
     {
         _getPlayer().Data.instaTowers[_tower.towerId]?.Clear();
+        
+        TrackAnalytics();
         ReloadVisuals?.Invoke();
     }
 
@@ -1620,13 +1667,6 @@ public class InstaMonkeyPlayerDataSetting : PlayerDataSetting
     }
 }
 
-public class ProfilePlayerDataSetting : BoolPlayerDataSetting
-{
-    public ProfilePlayerDataSetting(string name, string icon, bool def, Func<bool> getter, Action<bool> setter) : base(name, icon, def, getter, setter)
-    {
-    }
-}
-
 public class PowerPlayerDataSetting : NumberPlayerDataSetting
 {
     private readonly PowerModel _power;
@@ -1658,6 +1698,8 @@ public class PowerPlayerDataSetting : NumberPlayerDataSetting
                 new Action(() =>
                 {
                     data.powersProSaveData.dataByPower[_power.PowerId].unlockedTier.Value = 3;
+                    
+                    TrackAnalytics("unlock_upgrades");
                     ReloadVisuals?.Invoke();
                 })).AddText(new Info("Text", 300, 100), "Unlock All Upgrades", 40);
         }
@@ -1809,6 +1851,7 @@ public class SocialSeasonBadgePlayerDataSetting : PlayerDataSetting
                     }
                 }
 
+                TrackAnalytics();
                 ReloadVisuals?.Invoke();
             }), "Ok", new Action(() => { }), "Cancel",
             Popup.TransitionAnim.Scale, PopupScreen.BackGround.Grey).WaitForCompletion().FindObject("Layout");
@@ -1856,6 +1899,8 @@ public class SocialSeasonBadgePlayerDataSetting : PlayerDataSetting
     {
         Game.Player.Data.socialSeasonBadgesSequential.Clear();
         Game.Player.Data.championSocialSeasons.Clear();
+        
+        TrackAnalytics();
         ReloadVisuals?.Invoke();
     }
 
@@ -1908,6 +1953,79 @@ public class SocialSeasonBadgePlayerDataSetting : PlayerDataSetting
                         if (reader.TokenType == JsonTokenType.EndArray) break;
                         Game.Player.Data.championSocialSeasons.Add(reader.GetInt32());
                     }
+                    break;
+            }
+        }
+    }
+}
+
+public class PerkPlayerDataSetting : BoolPlayerDataSetting
+{
+    private readonly string _id;
+
+    private static bool GetUnlocked(string id) => Game.Player.Data.profilePerkData.unlockedPerks.Contains(id);
+    private static void SetUnlocked(string id, bool value)
+    {
+        if (value)
+        {
+            Game.Player.AddSocialSeasonPerk(id);
+            Game.Player.Data.profilePerkData.unlockedPerks.Add(id);
+        }
+        else
+        {
+            Game.Player.DebugRemoveSocialSeasonPerk(id);
+            Game.Player.Data.profilePerkData.unlockedPerks.Remove(id);
+        }
+    }
+
+    private static bool GetActive(string id) => Game.Player.Data.profilePerkData.activePerks.Contains(id);
+    private static void SetActive(string id, bool value)
+    {
+        Game.Player.SetPerkActive(id, value);
+        if (value) Game.Player.Data.profilePerkData.activePerks.Add(id);
+        else Game.Player.Data.profilePerkData.activePerks.Remove(id);
+    }
+    
+    public PerkPlayerDataSetting(string id, SeasonPerkModel perk) : base(perk.title, perk.icon.AssetGUID, false,
+        () =>
+        {
+            // backwards compat...
+            Game.Player.Data.profilePerkData.unlockedPerks.Remove(perk.title);
+            Game.Player.SetPerkActive(perk.title, false);
+            Game.Player.DebugRemoveSocialSeasonPerk(perk.title);
+            Game.Player.Data.profilePerkData.activePerks.Remove(perk.title);
+
+            return GetUnlocked(id);
+        }, t => { SetUnlocked(id, t); SetActive(id, t); })
+    {
+        _id = id;
+    }
+
+    protected override void SerializeSelf(Utf8JsonWriter writer)
+    {
+        writer.WriteStartObject();
+
+        writer.WriteBoolean("unlocked", GetUnlocked(_id));
+        writer.WriteBoolean("active", GetActive(_id));
+
+        writer.WriteEndObject();
+    }
+
+    protected override void DeserializeSelf(ref Utf8JsonReader reader)
+    {
+        while (reader.Read())
+        {
+            if (reader.TokenType == JsonTokenType.EndObject) return;
+
+            switch (reader.GetString())
+            {
+                case "unlocked":
+                    reader.Read();
+                    SetUnlocked(_id, reader.GetBoolean());
+                    break;
+                case "active":
+                    reader.Read();
+                    SetActive(_id, reader.GetBoolean());
                     break;
             }
         }

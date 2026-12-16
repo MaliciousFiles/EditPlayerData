@@ -11,6 +11,7 @@ using BTD_Mod_Helper.Api.Components;
 using BTD_Mod_Helper.Api.Enums;
 using BTD_Mod_Helper.Extensions;
 using EditPlayerData;
+using EditPlayerData.Utils;
 using HarmonyLib;
 using Il2CppAssets.Scripts.Models.Profile;
 using Il2CppAssets.Scripts.Unity;
@@ -34,6 +35,8 @@ public class EditPlayerData : BloonsTD6Mod
     public override void OnApplicationStart()
     {
         Directory.CreateDirectory(Path.Join("EditPlayerData", "last_version"));
+        Analytics.Initialize();
+        Analytics.TrackLaunch();
         ModHelper.Log<EditPlayerData>($"EditPlayerData v{ModHelperData.Version} loaded!");
     }
 
