@@ -39,7 +39,7 @@ jobs:
       - name: Extract Latest MelonLoader
         if: env.MELONLOADER_BRANCH == ''
         shell: bash
-        run: Expand-Archive -Path MelonLoader.x64.zip -DestinationPath ${{ env.BLOONSTD6 }} -Force
+        run: 7z x MelonLoader.x64.zip -o ${{ env.BLOONSTD6 }} -y
 
 
       - name: Download Specific MelonLoader
