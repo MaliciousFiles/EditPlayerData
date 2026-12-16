@@ -84,6 +84,19 @@
         <div class="card-head"><h2>Opt-outs by mod version</h2><p>Version the user was on when they opted out</p></div>
         <div class="chart"><canvas id="c-optout-ver"></canvas></div>
       </article>
+
+      <article class="card span-8">
+        <div class="card-head"><h2>Errors</h2><p id="error-sub">Error reports from the mod's code, per day</p></div>
+        <div class="chart"><canvas id="c-errors"></canvas></div>
+      </article>
+      <article class="card span-4">
+        <div class="card-head"><h2>Errors by mod version</h2><p>Error reports</p></div>
+        <div class="chart"><canvas id="c-errors-ver"></canvas></div>
+      </article>
+      <article class="card span-12">
+        <div class="card-head"><h2>Top errors</h2><p>Each distinct error and call stack is reported once per session, so counts are reports, not throws. Click a row for its stacks. Only exception types and method names are collected: never messages, file paths, or user data.</p></div>
+        <div class="tbl-wrap"><table class="tbl" id="errors-table"></table></div>
+      </article>
     </section>
 
     <footer>Anonymous, install-level data. Rolled up daily (UTC); the latest day shown is the last complete one.</footer>
