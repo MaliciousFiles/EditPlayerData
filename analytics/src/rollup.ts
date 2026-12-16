@@ -1,3 +1,5 @@
+import { fingerprint, parseReport } from "./errors";
+
 const DAY_MS = 24 * 60 * 60 * 1000;
 const PAGE_SIZE = 5000;
 const BATCH_SIZE = 100;
@@ -38,15 +40,6 @@ async function hashInstallId(id: string, secret: string): Promise<string> {
   const sig = await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(id));
   return [...new Uint8Array(sig)]
     .slice(0, 16)
-    .map((b) => b.toString(16).padStart(2, "0"))
-    .join("");
-}
-
-/** Short content hash used as the key for a stored stack. */
-async function hashStack(stack: string): Promise<string> {
-  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(stack));
-  return [...new Uint8Array(digest)]
-    .slice(0, 8)
     .map((b) => b.toString(16).padStart(2, "0"))
     .join("");
 }
@@ -123,7 +116,11 @@ export async function rollupDay(
      ON CONFLICT (day, mod_version, location, error, stack_hash)
      DO UPDATE SET sessions = excluded.sessions`,
   );
-  const insertStack = env.DB.prepare("INSERT OR IGNORE INTO error_stack (stack_hash, stack) VALUES (?, ?)");
+  // One example report per error, replaced by the latest, since the message and line numbers vary between reports.
+  const upsertStack = env.DB.prepare(
+    `INSERT INTO error_stack (stack_hash, stack) VALUES (?, ?)
+     ON CONFLICT (stack_hash) DO UPDATE SET stack = excluded.stack`,
+  );
 
   const upsertOptOut = env.DB.prepare(
     `INSERT INTO opt_out_daily (day, mod_version, optouts)
@@ -160,11 +157,20 @@ export async function rollupDay(
     statements.push(upsertOptOut.bind(dayKey, r.mod_version, Math.round(Number(r.optouts))));
   }
 
+  // Reports that differ only in message text are the same error, so several rows can share one key. Sum them
+  // before writing: the upsert overwrites, and would otherwise keep only the last row's count.
+  const grouped = new Map<string, { row: ErrorRow; hash: string; sessions: number }>();
   for (const r of errors) {
-    // Rows from before stacks existed (or a client that sent none) have an empty stack.
-    const stackHash = r.stack ? await hashStack(r.stack) : "";
-    if (stackHash) statements.push(insertStack.bind(stackHash, r.stack));
-    statements.push(upsertError.bind(dayKey, r.mod_version, r.location, r.error, stackHash, Math.round(Number(r.sessions))));
+    // An empty stack is a row from before stacks existed, or a client that sent none.
+    const hash = r.stack ? await fingerprint(parseReport(r.stack)) : "";
+    const key = [r.mod_version, r.location, r.error, hash].join("\u0000");
+    const entry = grouped.get(key);
+    if (entry) entry.sessions += Number(r.sessions);
+    else grouped.set(key, { row: r, hash, sessions: Number(r.sessions) });
+  }
+  for (const { row, hash, sessions } of grouped.values()) {
+    if (hash) statements.push(upsertStack.bind(hash, row.stack));
+    statements.push(upsertError.bind(dayKey, row.mod_version, row.location, row.error, hash, Math.round(sessions)));
   }
 
   for (let i = 0; i < statements.length; i += BATCH_SIZE) {

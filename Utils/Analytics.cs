@@ -10,6 +10,7 @@ using System.Runtime.ExceptionServices;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 using BTD_Mod_Helper;
@@ -28,9 +29,9 @@ namespace EditPlayerData.Utils;
 /// Only <c>launch</c> carries the install ID. Everything is fire-and-forget: failures never
 /// reach the caller and never block the game thread.
 /// <para>
-/// Errors are reported as <c>error</c> events: <c>category</c> is the innermost mod method on the stack
-/// ("Type.Method") and <c>setting</c> is the exception's type name. Messages and stack traces are never
-/// sent, since they can contain file paths with the user's name in them.
+/// Errors are reported as <c>error</c> events carrying a single <c>stack</c> text: the exception type and message
+/// on the first line, then one "at Namespace.Type.Method:line" line per frame. The message is free text, so it is
+/// scrubbed of user paths first (see <see cref="Scrub"/>), but that is best-effort.
 /// </para>
 /// </summary>
 public static class Analytics
@@ -60,7 +61,9 @@ public static class Analytics
 
     // Stacks are capped so a batch stays well inside the Worker's 64 KB request limit.
     private const int MaxStackFrames = 40;
-    private const int MaxStackLength = 1500;
+    private const int MaxReportLength = 4000;
+    private const int MaxMessageLength = 800;
+    private const int MaxStacksPerError = 3;
     private const int MaxBatchChars = 40_000;
     private static readonly TimeSpan FlushInterval = TimeSpan.FromMinutes(5);
     private static readonly TimeSpan ShutdownTimeout = TimeSpan.FromSeconds(3);
@@ -83,6 +86,13 @@ public static class Analytics
 
     private static readonly Assembly ModAssembly = typeof(Analytics).Assembly;
     private static readonly HashSet<string> ReportedErrors = new();
+    private static readonly Dictionary<string, int> ErrorsPerGroup = new();
+    private static readonly (Regex Pattern, string Replacement)[] ScrubRules =
+    {
+        (new Regex(@"([A-Za-z]:[\\/]+[Uu]sers[\\/]+)[^\\/:*?""<>|]+"), "$1<user>"),
+        (new Regex(@"(/(?:[Uu]sers|home)/)[^/\s:]+"), "$1<user>"),
+        (new Regex(@"(EditPlayerData[\\/]+)[^\\/:*?""<>|]+?(\.json)", RegexOptions.IgnoreCase), "$1<file>$2"),
+    };
     private static readonly ConditionalWeakTable<Exception, object> SeenExceptions = new();
     private static readonly object SeenMarker = new();
     private static int _exceptionsAnalyzed;
@@ -227,16 +237,16 @@ public static class Analytics
     }
 
     /// <summary>
-    /// Reports an exception that was handled, with an explicit location ("Type.Method") if you have a better one
-    /// than the stack gives. Only the exception's type and the location are sent, never its message.
-    /// Exceptions that already passed through the mod's code are reported automatically, so this is only
-    /// needed for ones that didn't. An exception is never reported twice.
+    /// Reports an exception that was caught. Exceptions that pass through the mod's code are reported
+    /// automatically the moment they're thrown, so this is only needed for ones that don't. An exception is
+    /// never reported twice.
     /// </summary>
-    public static void TrackError(Exception e, string? location = null)
+    public static void TrackError(Exception e)
     {
         if (_optedOut) return;
-        var captured = CaptureModStack();
-        RecordError(e, location ?? captured?.Location ?? "unknown", captured?.Stack);
+
+        var frames = ReadFrames(new StackTrace(e, true), true);
+        if (frames != null && TryClaimError(e, frames)) SendError(BuildReport(e, frames));
     }
 
     /// <summary>
@@ -252,8 +262,13 @@ public static class Analytics
         try
         {
             Interlocked.Increment(ref _exceptionsAnalyzed);
-            var captured = CaptureModStack();
-            if (captured != null) RecordError(args.Exception, captured.Value.Location, captured.Value.Stack);
+
+            // Names only first: cheap enough to run on every exception. Line numbers need the debug symbols, so
+            // they're read only once we know this is a new error worth reporting.
+            var frames = ReadFrames(new StackTrace(false), false);
+            if (frames == null || !TryClaimError(args.Exception, frames)) return;
+
+            SendError(BuildReport(args.Exception, ReadFrames(new StackTrace(true), true) ?? frames));
         }
         catch
         {
@@ -266,17 +281,16 @@ public static class Analytics
     }
 
     /// <returns>
-    /// The innermost mod method on the current stack and the whole stack as "Type.Method" lines, innermost first,
-    /// or null if no mod code is on the stack or the exception is coming from the analytics code itself (a failed
-    /// network call must not be reported through the network). Only type and method names are ever included:
-    /// no arguments, no file paths, no line numbers.
+    /// The frames of a stack, innermost first, or null if no mod code is on it or the exception is coming from the
+    /// analytics code itself (a failed network call must not be reported through the network). Line numbers are
+    /// only read, from the mod's embedded debug symbols, when <paramref name="withLines"/> is set.
     /// </returns>
-    private static (string Location, string Stack)? CaptureModStack()
+    private static List<(string Name, int Line, bool IsMod)>? ReadFrames(StackTrace trace, bool withLines)
     {
-        string? location = null;
-        var lines = new List<string>();
+        var frames = new List<(string Name, int Line, bool IsMod)>();
+        var anyMod = false;
 
-        foreach (var frame in new StackTrace(false).GetFrames())
+        foreach (var frame in trace.GetFrames())
         {
             var method = frame.GetMethod();
             var type = method?.DeclaringType;
@@ -285,35 +299,19 @@ public static class Analytics
             var isMod = type.Assembly == ModAssembly;
             if (isMod && Outermost(type) == typeof(Analytics))
             {
-                if (method.Name is nameof(OnFirstChanceException) or nameof(CaptureModStack) or nameof(TrackError)) continue;
+                if (method.Name is nameof(OnFirstChanceException) or nameof(ReadFrames) or nameof(TrackError)) continue;
                 return null;
             }
 
             // The runtime's own plumbing between the throw and our handler isn't part of the failing call chain.
             if (method.Name.Contains("FirstChanceException")) continue;
 
-            var described = Describe(method);
-            if (isMod) location ??= described;
-            if (lines.Count < MaxStackFrames) lines.Add(described);
+            anyMod |= isMod;
+            if (frames.Count < MaxStackFrames)
+                frames.Add((Describe(method), withLines && isMod ? Math.Max(frame.GetFileLineNumber(), 0) : 0, isMod));
         }
 
-        return location == null ? null : (location, TrimStack(lines));
-    }
-
-    /// <summary>
-    /// Joins frames into one string no longer than <see cref="MaxStackLength"/>, cutting between frames.
-    /// </summary>
-    private static string TrimStack(List<string> lines)
-    {
-        var sb = new StringBuilder();
-        foreach (var line in lines)
-        {
-            if (sb.Length + line.Length + 1 > MaxStackLength) break;
-            if (sb.Length > 0) sb.Append('\n');
-            sb.Append(line);
-        }
-
-        return sb.ToString();
+        return anyMod ? frames : null;
     }
 
     private static Type Outermost(Type type)
@@ -323,7 +321,8 @@ public static class Analytics
     }
 
     /// <summary>
-    /// "Type.Method" for a frame, reading through compiler-generated lambda, closure and async-state-machine names.
+    /// "Namespace.Type.Method" for a frame, reading through compiler-generated lambda, closure and
+    /// async-state-machine names.
     /// </summary>
     private static string Describe(MethodBase method)
     {
@@ -333,34 +332,93 @@ public static class Analytics
         if (name.StartsWith('<') && close > 1) name = name[1..close];
 
         var parts = new List<string>();
+        Type? outermost = null;
         for (var t = method.DeclaringType; t != null; t = t.DeclaringType)
         {
+            outermost = t;
             if (t.Name.StartsWith('<')) continue;
             var tick = t.Name.IndexOf('`');
             parts.Insert(0, tick > 0 ? t.Name[..tick] : t.Name);
         }
 
         parts.Add(name);
-        return string.Join('.', parts);
+        var joined = string.Join('.', parts);
+        return string.IsNullOrEmpty(outermost?.Namespace) ? joined : $"{outermost!.Namespace}.{joined}";
     }
 
-    private static void RecordError(Exception e, string location, string? stack)
+    /// <summary>
+    /// Decides whether this exception is a new report for this session, and if so claims it. The same failure
+    /// reached by a different call path is a new report; the same one repeating isn't, and one failure is only
+    /// ever reported with a few different stacks, so a loop of varying errors can't flood the queue.
+    /// </summary>
+    private static bool TryClaimError(Exception e, List<(string Name, int Line, bool IsMod)> frames)
     {
-        if (SeenExceptions.TryGetValue(e, out _)) return;
+        if (SeenExceptions.TryGetValue(e, out _)) return false;
         SeenExceptions.AddOrUpdate(e, SeenMarker);
 
-        var type = Clean(e.GetType().Name, "Exception");
-        var category = Clean(location, "unknown");
-        stack = string.IsNullOrEmpty(stack) ? null : stack;
-        lock (Gate)
+        var type = e.GetType().FullName ?? e.GetType().Name;
+        var location = "unknown";
+        foreach (var frame in frames)
         {
-            // The same failure reached by a different call path is a different report; the same one repeating isn't.
-            if (ReportedErrors.Count >= MaxErrorSignatures || !ReportedErrors.Add($"{category}|{type}|{stack}")) return;
+            if (!frame.IsMod) continue;
+            location = frame.Name;
+            break;
         }
 
+        var signature = type + "\n" + string.Join("\n", frames.Select(f => f.Name));
+        var group = type + "|" + location;
+        lock (Gate)
+        {
+            if (ReportedErrors.Count >= MaxErrorSignatures || ReportedErrors.Contains(signature)) return false;
+
+            ErrorsPerGroup.TryGetValue(group, out var seen);
+            if (seen >= MaxStacksPerError) return false;
+
+            ErrorsPerGroup[group] = seen + 1;
+            ReportedErrors.Add(signature);
+        }
+
+        return true;
+    }
+
+    /// <summary>
+    /// The whole report as one text, in the familiar .NET shape: the exception type and message (and any inner
+    /// exceptions) on the first line, then one "at Namespace.Type.Method:line" line per frame, innermost first.
+    /// </summary>
+    private static string BuildReport(Exception e, List<(string Name, int Line, bool IsMod)> frames)
+    {
+        var parts = new List<string>();
+        for (var ex = e; ex != null && parts.Count < 3; ex = ex.InnerException)
+            parts.Add($"{ex.GetType().FullName}: {Regex.Replace(ex.Message ?? "", @"\s+", " ").Trim()}");
+
+        var header = Scrub(string.Join(" ---> ", parts));
+        var sb = new StringBuilder(header.Length > MaxMessageLength ? header[..MaxMessageLength] : header);
+        foreach (var (name, line, _) in frames)
+        {
+            var entry = $"\n   at {name}{(line > 0 ? ":" + line : "")}";
+            if (sb.Length + entry.Length > MaxReportLength) break;
+            sb.Append(entry);
+        }
+
+        return sb.ToString();
+    }
+
+    /// <summary>
+    /// Exception messages are free text and can quote file paths. Blank out the parts that identify the user: the
+    /// account name in a home directory, and file names inside the mod's folder (which are whatever the user typed
+    /// when exporting).
+    /// </summary>
+    private static string Scrub(string text)
+    {
+        foreach (var (pattern, replacement) in ScrubRules) text = pattern.Replace(text, replacement);
+        return text;
+    }
+
+    private static void SendError(string report)
+    {
         // Flush promptly: the error may be followed by a crash, and this can run on the throwing thread, so the
         // actual sending is moved to the thread pool.
-        Enqueue(new PendingEvent { Type = ErrorType, Category = category, Setting = type, Stack = stack }, false);
+        Enqueue(new PendingEvent { Type = ErrorType, Stack = report }, false);
         _ = Task.Run(FlushAsync);
     }
 

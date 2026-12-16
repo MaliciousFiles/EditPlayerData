@@ -73,8 +73,8 @@ h1 span { color: var(--muted); font-weight: 500; }
 .tbl td { padding: 10px 12px; border-bottom: 1px solid var(--line); font-size: 13px; }
 .tbl tr:last-child td { border-bottom: 0; }
 .tbl .num { text-align: right; }
-.tbl code { font: 12.5px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; color: var(--text); }
-.tbl .err { color: #ff8a9b; }
+.tbl code { overflow-wrap: anywhere; font: 12.5px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; color: var(--text); }
+.tbl .err { color: #ff8a9b; overflow-wrap: anywhere; }
 .tbl .muted { color: var(--muted); }
 .tbl tr.toggle { cursor: pointer; }
 .tbl tr.toggle:hover td { background: rgba(255, 255, 255, 0.025); }
